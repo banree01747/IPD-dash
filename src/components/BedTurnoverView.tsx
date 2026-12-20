@@ -41,71 +41,71 @@ export function BedTurnoverView({
   };
 
   const getStatusTone = (task: BedTurnoverTask): string => {
-    if (task.status === 'ready') return 'text-emerald-700';
-    if (task.isSlaBreached) return 'text-red-700';
-    if (task.status === 'cleaning') return 'text-teal-800';
-    return 'text-amber-700';
+    if (task.status === 'ready') return 'text-emerald-700 dark:text-emerald-400';
+    if (task.isSlaBreached) return 'text-red-700 dark:text-red-400';
+    if (task.status === 'cleaning') return 'text-teal-800 dark:text-teal-400';
+    return 'text-amber-700 dark:text-amber-400';
   };
 
   return (
     <div className="space-y-6">
       {/* 4-Column TAT KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-1.5">
-          <div className="text-xs text-slate-500">เตียงรอทำความสะอาด / กำลังทำ</div>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 space-y-1.5">
+          <div className="text-xs text-slate-500 dark:text-slate-400">เตียงรอทำความสะอาด / กำลังทำ</div>
           <div className="flex items-baseline justify-between gap-2">
-            <span className="text-2xl font-bold font-mono-tabular text-slate-900">
+            <span className="text-2xl font-bold font-mono-tabular text-slate-900 dark:text-slate-100">
               {snapshot.summary.pendingCleanCount}{' '}
               <span className="text-sm font-normal">เตียง</span>
             </span>
             {snapshot.summary.overdueCleanCount > 0 ? (
-              <span className="text-xs font-semibold text-red-700 font-mono-tabular">
+              <span className="text-xs font-semibold text-red-700 dark:text-red-400 font-mono-tabular">
                 เกิน SLA {snapshot.summary.overdueCleanCount}
               </span>
             ) : (
-              <span className="text-xs font-medium text-emerald-700">อยู่ในเกณฑ์</span>
+              <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">อยู่ในเกณฑ์</span>
             )}
           </div>
-          <div className="text-xs text-slate-500">
+          <div className="text-xs text-slate-500 dark:text-slate-400">
             ไม่สามารถรับผู้ป่วยใหม่เข้าเตียงจนกว่าจะยืนยันความสะอาด
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-1.5">
-          <div className="text-xs text-slate-500">เวลาหมุนเวียนเตียงเฉลี่ย (Avg TAT)</div>
-          <div className="text-2xl font-bold font-mono-tabular text-teal-800">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 space-y-1.5">
+          <div className="text-xs text-slate-500 dark:text-slate-400">เวลาหมุนเวียนเตียงเฉลี่ย (Avg TAT)</div>
+          <div className="text-2xl font-bold font-mono-tabular text-teal-800 dark:text-teal-400">
             {snapshot.summary.avgTurnoverTatMinutes}{' '}
             <span className="text-sm font-normal">นาที</span>
           </div>
-          <div className="text-xs text-slate-500 font-mono-tabular">
+          <div className="text-xs text-slate-500 dark:text-slate-400 font-mono-tabular">
             เกณฑ์มาตรฐาน 45 นาที · ห้องแยกโรค 75 นาที
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-1.5">
-          <div className="text-xs text-slate-500">อัตราผ่านเกณฑ์ SLA วันนี้</div>
-          <div className="text-2xl font-bold font-mono-tabular text-slate-900">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 space-y-1.5">
+          <div className="text-xs text-slate-500 dark:text-slate-400">อัตราผ่านเกณฑ์ SLA วันนี้</div>
+          <div className="text-2xl font-bold font-mono-tabular text-slate-900 dark:text-slate-100">
             {snapshot.summary.slaCompliancePct}%
           </div>
-          <div className="text-xs text-slate-500 font-mono-tabular">
+          <div className="text-xs text-slate-500 dark:text-slate-400 font-mono-tabular">
             ทำความสะอาดเสร็จแล้ววันนี้ {completedTasks.length} เตียง
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-1.5">
-          <div className="text-xs text-slate-500">การแจ้งเตือนทีมแม่บ้านและพนักงานเปล</div>
-          <div className="text-base font-semibold text-slate-900 pt-0.5">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 space-y-1.5">
+          <div className="text-xs text-slate-500 dark:text-slate-400">การแจ้งเตือนทีมแม่บ้านและพนักงานเปล</div>
+          <div className="text-base font-semibold text-slate-900 dark:text-slate-100 pt-0.5">
             ส่งแจ้งเตือนอัตโนมัติทันทีที่ HOSxP จำหน่าย
           </div>
-          <div className="text-xs text-slate-500">
+          <div className="text-xs text-slate-500 dark:text-slate-400">
             ติดตามตั้งแต่เวลาจำหน่ายจนพร้อมรับผู้ป่วยรายถัดไป
           </div>
         </div>
       </div>
 
       {/* Filter Toolbar */}
-      <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-md">
           {(
             [
               { id: 'active', label: `คิวที่ต้องดำเนินการ (${activeTasks.length})` },
@@ -120,8 +120,8 @@ export function BedTurnoverView({
               onClick={() => setQueueFilter(tab.id)}
               className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 queueFilter === tab.id
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               {tab.label}
@@ -129,14 +129,14 @@ export function BedTurnoverView({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-md">
           <button
             type="button"
             onClick={() => setWardFilter('ALL')}
             className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               wardFilter === 'ALL'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             ทุกวอร์ด
@@ -148,8 +148,8 @@ export function BedTurnoverView({
               onClick={() => setWardFilter(w.wardCode)}
               className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 wardFilter === w.wardCode
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               {w.wardShortName}
@@ -159,33 +159,33 @@ export function BedTurnoverView({
       </div>
 
       {/* Active Queue & Notification Cards */}
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="p-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+        <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
               คิวทำความสะอาดเตียงหลังจำหน่ายและแจ้งเตือนแม่บ้าน (Housekeeping Queue)
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               แสดงระยะเวลาตั้งแต่จำหน่าย (TAT) เทียบเกณฑ์ SLA พร้อมปุ่มแจ้งเตือนซ้ำหรือยืนยันเตียงพร้อมใช้งาน
             </p>
           </div>
-          <span className="text-xs text-slate-500 font-mono-tabular">
+          <span className="text-xs text-slate-500 dark:text-slate-400 font-mono-tabular">
             แสดง {visibleTasks.length} รายการ
           </span>
         </div>
 
         {visibleTasks.length === 0 ? (
           <div className="p-10 text-center space-y-2">
-            <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
-            <p className="text-sm font-medium text-slate-800">
+            <CheckCircle2 className="w-8 h-8 text-emerald-600 dark:text-emerald-400 mx-auto" />
+            <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
               ไม่มีรายการค้างในหมวดหมู่นี้
             </p>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               เตียงในวอร์ดที่เลือกทำความสะอาดเรียบร้อยหรืออยู่ในเกณฑ์ปกติทั้งหมด
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {visibleTasks.map((task) => {
               const slaPct = Math.min(100, Math.round((task.elapsedMinutes / task.slaTargetMinutes) * 100));
               const progressColor =
@@ -206,10 +206,10 @@ export function BedTurnoverView({
                 >
                   <div className="space-y-2 flex-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2.5">
-                      <span className="font-mono-tabular text-sm font-bold text-slate-900">
+                      <span className="font-mono-tabular text-sm font-bold text-slate-900 dark:text-slate-100">
                         {task.wardShortName} · {task.bedCode}
                       </span>
-                      <span aria-hidden="true" className="text-slate-300">
+                      <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">
                         ·
                       </span>
                       <span className={`text-xs font-semibold ${getStatusTone(task)}`}>
@@ -217,20 +217,20 @@ export function BedTurnoverView({
                       </span>
                       {task.isIsolationClean && (
                         <>
-                          <span aria-hidden="true" className="text-slate-300">
+                          <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">
                             ·
                           </span>
-                          <span className="text-xs font-medium text-red-700">
+                          <span className="text-xs font-medium text-red-700 dark:text-red-400">
                             ฆ่าเชื้อมาตรฐานห้องแยกโรค (SLA {task.slaTargetMinutes} นาที)
                           </span>
                         </>
                       )}
                       {task.status !== 'ready' && task.isSlaBreached && (
                         <>
-                          <span aria-hidden="true" className="text-slate-300">
+                          <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">
                             ·
                           </span>
-                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-red-700">
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-red-700 dark:text-red-400">
                             <AlertTriangle className="w-3.5 h-3.5" />
                             เกินเวลา SLA (+{task.elapsedMinutes - task.slaTargetMinutes} นาที)
                           </span>
@@ -238,7 +238,7 @@ export function BedTurnoverView({
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
                       <span>ผู้รับผิดชอบ: {task.assignedTeam}</span>
                       <span aria-hidden="true">·</span>
                       <span className="font-mono-tabular">
@@ -266,15 +266,15 @@ export function BedTurnoverView({
                     {/* SLA Progress Bar */}
                     <div className="max-w-xl space-y-1 pt-0.5">
                       <div className="flex items-center justify-between text-xs font-mono-tabular">
-                        <span className="inline-flex items-center gap-1 text-slate-700 font-medium">
-                          <Clock className="w-3.5 h-3.5 text-slate-400" />
+                        <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-300 font-medium">
+                          <Clock className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
                           {task.status === 'ready'
                             ? `TAT รวม ${task.elapsedMinutes} นาที`
                             : `ผ่านไปแล้ว ${task.elapsedMinutes} นาที`}
                         </span>
-                        <span className="text-slate-500">เป้าหมาย SLA {task.slaTargetMinutes} นาที</span>
+                        <span className="text-slate-500 dark:text-slate-400">เป้าหมาย SLA {task.slaTargetMinutes} นาที</span>
                       </div>
-                      <div className="h-2 w-full bg-slate-100 rounded-sm overflow-hidden">
+                      <div className="h-2 w-full bg-slate-100 dark:bg-slate-800 rounded-sm overflow-hidden">
                         <div
                           className={`h-full transition-all duration-200 ${progressColor}`}
                           style={{ width: `${slaPct}%` }}
@@ -290,7 +290,7 @@ export function BedTurnoverView({
                         type="button"
                         disabled={busyAction !== null}
                         onClick={() => onHousekeepingAction(task.id, 'renotify')}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         <BellRing className="w-3.5 h-3.5" />
                         แจ้งเตือนซ้ำ
@@ -301,7 +301,7 @@ export function BedTurnoverView({
                           type="button"
                           disabled={busyAction !== null}
                           onClick={() => onHousekeepingAction(task.id, 'start_clean')}
-                          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
                         >
                           <Sparkles className="w-3.5 h-3.5" />
                           เริ่มทำความสะอาด
@@ -319,7 +319,7 @@ export function BedTurnoverView({
                       </button>
                     </div>
                   ) : (
-                    <div className="text-xs text-right shrink-0 font-mono-tabular text-slate-600">
+                    <div className="text-xs text-right shrink-0 font-mono-tabular text-slate-600 dark:text-slate-400">
                       <div>
                         เสร็จสิ้นเวลา{' '}
                         {task.completedAt
@@ -331,7 +331,7 @@ export function BedTurnoverView({
                       </div>
                       <div
                         className={`font-semibold mt-0.5 ${
-                          task.isSlaBreached ? 'text-amber-700' : 'text-emerald-700'
+                          task.isSlaBreached ? 'text-amber-700 dark:text-amber-400' : 'text-emerald-700 dark:text-emerald-400'
                         }`}
                       >
                         {task.isSlaBreached ? 'เกิน SLA เล็กน้อย' : 'ผ่านเกณฑ์ SLA'}

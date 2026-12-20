@@ -291,7 +291,7 @@ class AdminService {
     const doc: BackupFileDocument = {
       backupId,
       createdAt: now.toISOString(),
-      hospitalName: 'โรงพยาบาลดอนพุด (Don Phut Hospital)',
+      hospitalName: hosxpGateway.getSystemSettings().hospitalName,
       label: cleanLabel,
       note: cleanNote,
       zeroPiiVerified: true,

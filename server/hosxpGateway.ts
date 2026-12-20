@@ -1,4 +1,7 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import mysql from 'mysql2/promise';
+import { webhookService } from './webhookService.ts';
 import type {
   AcuityLevel,
   AlertSeverity,
@@ -7,16 +10,38 @@ import type {
   BedAlertEvent,
   BedTurnoverTask,
   DailyTrendPoint,
+  ErBedRequest,
+  ErPriorityLevel,
+  ErRequestStatus,
+  HospitalReferralRecord,
+  HosxpConnectionAdminConfig,
   HosxpConnectionStatus,
   HourlyFlowPoint,
   IpdDashboardSnapshot,
   LosDistributionBucket,
   PdpaMappingAuditSample,
+  ReferralStatus,
+  SystemOperationsSettings,
   ThresholdSettings,
   TimeWindow,
   WardAdminConfig,
   WardSummary,
 } from '../src/types/ipd.ts';
+
+const GATEWAY_DATA_DIR = path.resolve(process.cwd(), 'data');
+const HOSXP_CONFIG_FILE = path.join(GATEWAY_DATA_DIR, 'hosxp-config.json');
+const SYSTEM_SETTINGS_FILE = path.join(GATEWAY_DATA_DIR, 'system-settings.json');
+
+interface PersistedHosxpConfig {
+  mode: 'live_mysql' | 'hosxp_simulator';
+  host: string;
+  port: number;
+  database: string;
+  user: string;
+  sslEnabled: boolean;
+  syncIntervalSeconds: number;
+  queryTimeoutMs: number;
+}
 
 interface InternalHosxpWardDef {
   wardCode: string;
@@ -51,6 +76,40 @@ interface InternalHosxpAdmissionRow {
   dischargeHour: number | null;
   priorAdmissionWithin28d: boolean;
 }
+
+interface InternalErRequest {
+  id: string;
+  rawHn: string;
+  rawDoctorCode: string;
+  triageLevel: ErPriorityLevel;
+  targetWardCode: string;
+  acuityLevel: AcuityLevel;
+  diagnosticGroup: string;
+  requestedAt: string;
+  slaTargetMinutes: number;
+  status: ErRequestStatus;
+  assignedBedCode: string | null;
+  referralDestination: string | null;
+  referralReason: string | null;
+  updatedAt: string;
+}
+
+interface InternalReferralRecord {
+  id: string;
+  erRequestId: string | null;
+  rawHn: string;
+  fromUnit: string;
+  destinationHospital: string;
+  reason: string;
+  status: ReferralStatus;
+  createdAt: string;
+}
+
+const ER_TRIAGE_CONFIG: Record<ErPriorityLevel, { label: string; slaMinutes: number }> = {
+  resuscitation: { label: 'แดง · Resuscitation (วิกฤตฉุกเฉิน)', slaMinutes: 15 },
+  emergent: { label: 'ส้ม · Emergent (เร่งด่วนมาก)', slaMinutes: 30 },
+  urgent: { label: 'เหลือง · Urgent (เร่งด่วน)', slaMinutes: 60 },
+};
 
 const ACUITY_LABELS: Record<AcuityLevel, string> = {
   1: 'ระดับ 1 · สังเกตอาการ/ทั่วไป',
@@ -245,6 +304,8 @@ class HosxpGateway {
   private wardDefs: InternalHosxpWardDef[] = DON_PHUT_WARDS.map((w) => ({ ...w }));
   private internalRows: InternalHosxpAdmissionRow[] = [];
   private turnoverTasks: BedTurnoverTask[] = [];
+  private erRequests: InternalErRequest[] = [];
+  private referralRecords: InternalReferralRecord[] = [];
   private alertHistory: BedAlertEvent[] = [];
   private acknowledgedAlertIds = new Set<string>();
   private settings: ThresholdSettings = {
@@ -253,34 +314,277 @@ class HosxpGateway {
     longStayThresholdDays: 7,
     maxWorkloadPct: 100,
   };
+  private systemSettings: SystemOperationsSettings = {
+    hospitalName: 'โรงพยาบาลดอนพุด (Don Phut Hospital)',
+    hospitalCode: '10742',
+    standardCleanSlaMinutes: 45,
+    isolationCleanSlaMinutes: 75,
+    erResuscitationSlaMinutes: 15,
+    erEmergentSlaMinutes: 30,
+    erUrgentSlaMinutes: 60,
+    defaultTimeWindow: 'realtime',
+    enableAutoWebhookEscalation: true,
+  };
+  private hosxpAdminConfig: {
+    mode: 'live_mysql' | 'hosxp_simulator';
+    host: string;
+    port: number;
+    database: string;
+    user: string;
+    sslEnabled: boolean;
+    syncIntervalSeconds: number;
+    queryTimeoutMs: number;
+    lastTestStatus: 'untested' | 'connected' | 'failed';
+    lastTestedAt: string | null;
+    lastTestMessage: string | null;
+    lastTestLatencyMs: number | null;
+  } = {
+    mode: 'hosxp_simulator',
+    host: '',
+    port: 3306,
+    database: 'hos',
+    user: '',
+    sslEnabled: false,
+    syncIntervalSeconds: 10,
+    queryTimeoutMs: 4000,
+    lastTestStatus: 'untested',
+    lastTestedAt: null,
+    lastTestMessage: null,
+    lastTestLatencyMs: null,
+  };
+  private runtimeDbPassword: string | null = null;
   private nextSimSeq = 500;
+  private nextErSeq = 104;
+  private nextReferralSeq = 82;
   private lastLatencyMs = 14;
   private forbiddenFieldsBlocked = 0;
   private mysqlPool: mysql.Pool | null = null;
   private listeners = new Set<(snapshot: IpdDashboardSnapshot) => void>();
 
   constructor() {
+    fs.mkdirSync(GATEWAY_DATA_DIR, { recursive: true });
+    this.loadPersistedConfig();
     this.initMysqlPoolIfConfigured();
     this.seedInitialDonPhutDataset();
     this.evaluateAndRecordAlerts();
   }
 
-  private initMysqlPoolIfConfigured(): void {
-    const host = process.env.HOSXP_DB_HOST?.trim();
-    const user = process.env.HOSXP_DB_USER?.trim();
-    const database = process.env.HOSXP_DB_NAME?.trim();
+  private loadPersistedConfig(): void {
+    const envHost = process.env.HOSXP_DB_HOST?.trim() || '';
+    const envUser = process.env.HOSXP_DB_USER?.trim() || '';
+    const envDb = process.env.HOSXP_DB_NAME?.trim() || '';
+    const envPort = Number(process.env.HOSXP_DB_PORT || '3306');
+    if (envHost && envUser && envDb) {
+      this.hosxpAdminConfig.mode = 'live_mysql';
+      this.hosxpAdminConfig.host = envHost;
+      this.hosxpAdminConfig.port = Number.isFinite(envPort) ? envPort : 3306;
+      this.hosxpAdminConfig.database = envDb;
+      this.hosxpAdminConfig.user = envUser;
+    }
 
-    if (host && user && database) {
-      const port = Number(process.env.HOSXP_DB_PORT || '3306');
+    try {
+      if (fs.existsSync(HOSXP_CONFIG_FILE)) {
+        const parsed = JSON.parse(
+          fs.readFileSync(HOSXP_CONFIG_FILE, 'utf8')
+        ) as Partial<PersistedHosxpConfig>;
+        if (parsed.mode === 'live_mysql' || parsed.mode === 'hosxp_simulator') {
+          this.hosxpAdminConfig.mode = parsed.mode;
+        }
+        if (typeof parsed.host === 'string' && parsed.host.trim()) {
+          this.hosxpAdminConfig.host = parsed.host.trim();
+        }
+        if (typeof parsed.port === 'number' && parsed.port >= 1 && parsed.port <= 65535) {
+          this.hosxpAdminConfig.port = Math.round(parsed.port);
+        }
+        if (typeof parsed.database === 'string' && parsed.database.trim()) {
+          this.hosxpAdminConfig.database = parsed.database.trim();
+        }
+        if (typeof parsed.user === 'string' && parsed.user.trim()) {
+          this.hosxpAdminConfig.user = parsed.user.trim();
+        }
+        if (typeof parsed.sslEnabled === 'boolean') {
+          this.hosxpAdminConfig.sslEnabled = parsed.sslEnabled;
+        }
+        if (
+          typeof parsed.syncIntervalSeconds === 'number' &&
+          parsed.syncIntervalSeconds >= 5 &&
+          parsed.syncIntervalSeconds <= 300
+        ) {
+          this.hosxpAdminConfig.syncIntervalSeconds = Math.round(parsed.syncIntervalSeconds);
+        }
+        if (
+          typeof parsed.queryTimeoutMs === 'number' &&
+          parsed.queryTimeoutMs >= 1000 &&
+          parsed.queryTimeoutMs <= 15000
+        ) {
+          this.hosxpAdminConfig.queryTimeoutMs = Math.round(parsed.queryTimeoutMs);
+        }
+      }
+    } catch {
+      // Ignore corrupt config file
+    }
+
+    try {
+      if (fs.existsSync(SYSTEM_SETTINGS_FILE)) {
+        const parsed = JSON.parse(
+          fs.readFileSync(SYSTEM_SETTINGS_FILE, 'utf8')
+        ) as Partial<SystemOperationsSettings & ThresholdSettings>;
+        if (typeof parsed.hospitalName === 'string' && parsed.hospitalName.trim()) {
+          this.systemSettings.hospitalName = parsed.hospitalName.trim().slice(0, 120);
+        }
+        if (typeof parsed.hospitalCode === 'string' && parsed.hospitalCode.trim()) {
+          this.systemSettings.hospitalCode = parsed.hospitalCode.trim().slice(0, 20);
+        }
+        if (
+          typeof parsed.standardCleanSlaMinutes === 'number' &&
+          parsed.standardCleanSlaMinutes >= 10 &&
+          parsed.standardCleanSlaMinutes <= 180
+        ) {
+          this.systemSettings.standardCleanSlaMinutes = Math.round(parsed.standardCleanSlaMinutes);
+        }
+        if (
+          typeof parsed.isolationCleanSlaMinutes === 'number' &&
+          parsed.isolationCleanSlaMinutes >= 15 &&
+          parsed.isolationCleanSlaMinutes <= 240
+        ) {
+          this.systemSettings.isolationCleanSlaMinutes = Math.round(parsed.isolationCleanSlaMinutes);
+        }
+        if (
+          typeof parsed.erResuscitationSlaMinutes === 'number' &&
+          parsed.erResuscitationSlaMinutes >= 5 &&
+          parsed.erResuscitationSlaMinutes <= 60
+        ) {
+          this.systemSettings.erResuscitationSlaMinutes = Math.round(
+            parsed.erResuscitationSlaMinutes
+          );
+        }
+        if (
+          typeof parsed.erEmergentSlaMinutes === 'number' &&
+          parsed.erEmergentSlaMinutes >= 10 &&
+          parsed.erEmergentSlaMinutes <= 120
+        ) {
+          this.systemSettings.erEmergentSlaMinutes = Math.round(parsed.erEmergentSlaMinutes);
+        }
+        if (
+          typeof parsed.erUrgentSlaMinutes === 'number' &&
+          parsed.erUrgentSlaMinutes >= 15 &&
+          parsed.erUrgentSlaMinutes <= 240
+        ) {
+          this.systemSettings.erUrgentSlaMinutes = Math.round(parsed.erUrgentSlaMinutes);
+        }
+        if (
+          parsed.defaultTimeWindow === 'realtime' ||
+          parsed.defaultTimeWindow === '7d' ||
+          parsed.defaultTimeWindow === '30d'
+        ) {
+          this.systemSettings.defaultTimeWindow = parsed.defaultTimeWindow;
+        }
+        if (typeof parsed.enableAutoWebhookEscalation === 'boolean') {
+          this.systemSettings.enableAutoWebhookEscalation = parsed.enableAutoWebhookEscalation;
+        }
+        if (
+          typeof parsed.warningOccupancyPct === 'number' &&
+          typeof parsed.criticalOccupancyPct === 'number' &&
+          parsed.warningOccupancyPct >= 50 &&
+          parsed.criticalOccupancyPct > parsed.warningOccupancyPct
+        ) {
+          this.settings.warningOccupancyPct = Math.round(parsed.warningOccupancyPct);
+          this.settings.criticalOccupancyPct = Math.round(parsed.criticalOccupancyPct);
+        }
+        if (
+          typeof parsed.longStayThresholdDays === 'number' &&
+          parsed.longStayThresholdDays >= 3 &&
+          parsed.longStayThresholdDays <= 30
+        ) {
+          this.settings.longStayThresholdDays = Math.round(parsed.longStayThresholdDays);
+        }
+        if (
+          typeof parsed.maxWorkloadPct === 'number' &&
+          parsed.maxWorkloadPct >= 70 &&
+          parsed.maxWorkloadPct <= 150
+        ) {
+          this.settings.maxWorkloadPct = Math.round(parsed.maxWorkloadPct);
+        }
+      }
+    } catch {
+      // Ignore corrupt system settings file
+    }
+  }
+
+  private getEffectiveDbCredentials(): {
+    host: string;
+    port: number;
+    database: string;
+    user: string;
+    password: string;
+    source: 'env' | 'admin_config' | 'none';
+  } {
+    const envHost = process.env.HOSXP_DB_HOST?.trim() || '';
+    const envUser = process.env.HOSXP_DB_USER?.trim() || '';
+    const envDb = process.env.HOSXP_DB_NAME?.trim() || '';
+    const envPass = process.env.HOSXP_DB_PASSWORD || '';
+    const envPort = Number(process.env.HOSXP_DB_PORT || '3306');
+
+    const adminHost = this.hosxpAdminConfig.host.trim();
+    const adminUser = this.hosxpAdminConfig.user.trim();
+    const adminDb = this.hosxpAdminConfig.database.trim();
+
+    if (adminHost && adminUser && adminDb) {
+      const isSameAsEnv = adminHost === envHost && adminUser === envUser;
+      return {
+        host: adminHost,
+        port: this.hosxpAdminConfig.port,
+        database: adminDb,
+        user: adminUser,
+        password: this.runtimeDbPassword ?? (isSameAsEnv ? envPass : ''),
+        source: isSameAsEnv && envHost ? 'env' : 'admin_config',
+      };
+    }
+
+    if (envHost && envUser && envDb) {
+      return {
+        host: envHost,
+        port: Number.isFinite(envPort) ? envPort : 3306,
+        database: envDb,
+        user: envUser,
+        password: this.runtimeDbPassword ?? envPass,
+        source: 'env',
+      };
+    }
+
+    return {
+      host: adminHost,
+      port: this.hosxpAdminConfig.port,
+      database: adminDb || 'hos',
+      user: adminUser,
+      password: this.runtimeDbPassword ?? '',
+      source: 'none',
+    };
+  }
+
+  private initMysqlPoolIfConfigured(): void {
+    if (this.mysqlPool) {
+      const oldPool = this.mysqlPool;
+      this.mysqlPool = null;
+      void oldPool.end().catch(() => {});
+    }
+
+    if (this.hosxpAdminConfig.mode !== 'live_mysql') {
+      return;
+    }
+
+    const creds = this.getEffectiveDbCredentials();
+    if (creds.host && creds.user && creds.database) {
       this.mysqlPool = mysql.createPool({
-        host,
-        port: Number.isFinite(port) ? port : 3306,
-        user,
-        password: process.env.HOSXP_DB_PASSWORD || '',
-        database,
+        host: creds.host,
+        port: creds.port,
+        user: creds.user,
+        password: creds.password,
+        database: creds.database,
+        ssl: this.hosxpAdminConfig.sslEnabled ? { rejectUnauthorized: false } : undefined,
         waitForConnections: true,
         connectionLimit: 4,
-        connectTimeout: 4000,
+        connectTimeout: this.hosxpAdminConfig.queryTimeoutMs,
       });
     }
   }
@@ -289,9 +593,13 @@ class HosxpGateway {
     this.vault.reset();
     this.wardDefs = DON_PHUT_WARDS.map((w) => ({ ...w }));
     this.internalRows = [];
+    this.erRequests = [];
+    this.referralRecords = [];
     this.alertHistory = [];
     this.acknowledgedAlertIds.clear();
     this.nextSimSeq = 500;
+    this.nextErSeq = 104;
+    this.nextReferralSeq = 82;
 
     // Seed active IPD census for Don Phut Hospital (realistic high-load morning census)
     // Ward 01 (Male IPD): 11 / 12 beds occupied (~91.7% Warning)
@@ -614,10 +922,109 @@ class HosxpGateway {
         notificationCount: 1,
       },
     ];
+
+    // Seed ER Bed Requests & Hospital Referrals (Zero PII via server-side Vault)
+    this.erRequests = [
+      {
+        id: 'ER-0101',
+        rawHn: '0091001',
+        rawDoctorCode: DOCTOR_PROFILES[3].rawCode,
+        triageLevel: 'emergent',
+        targetWardCode: '02',
+        acuityLevel: 3,
+        diagnosticGroup: DIAGNOSTIC_GROUPS[0],
+        requestedAt: minsAgoIso(42),
+        slaTargetMinutes: ER_TRIAGE_CONFIG.emergent.slaMinutes,
+        status: 'waiting_bed',
+        assignedBedCode: null,
+        referralDestination: null,
+        referralReason: null,
+        updatedAt: minsAgoIso(42),
+      },
+      {
+        id: 'ER-0102',
+        rawHn: '0091002',
+        rawDoctorCode: DOCTOR_PROFILES[4].rawCode,
+        triageLevel: 'resuscitation',
+        targetWardCode: '04',
+        acuityLevel: 4,
+        diagnosticGroup: DIAGNOSTIC_GROUPS[2],
+        requestedAt: minsAgoIso(19),
+        slaTargetMinutes: ER_TRIAGE_CONFIG.resuscitation.slaMinutes,
+        status: 'waiting_bed',
+        assignedBedCode: null,
+        referralDestination: null,
+        referralReason: null,
+        updatedAt: minsAgoIso(19),
+      },
+      {
+        id: 'ER-0103',
+        rawHn: '0091003',
+        rawDoctorCode: DOCTOR_PROFILES[0].rawCode,
+        triageLevel: 'urgent',
+        targetWardCode: '01',
+        acuityLevel: 2,
+        diagnosticGroup: DIAGNOSTIC_GROUPS[1],
+        requestedAt: minsAgoIso(24),
+        slaTargetMinutes: ER_TRIAGE_CONFIG.urgent.slaMinutes,
+        status: 'waiting_bed',
+        assignedBedCode: null,
+        referralDestination: null,
+        referralReason: null,
+        updatedAt: minsAgoIso(24),
+      },
+      {
+        id: 'ER-0104',
+        rawHn: '0063098',
+        rawDoctorCode: DOCTOR_PROFILES[2].rawCode,
+        triageLevel: 'urgent',
+        targetWardCode: '03',
+        acuityLevel: 1,
+        diagnosticGroup: DIAGNOSTIC_GROUPS[6],
+        requestedAt: minsAgoIso(860),
+        slaTargetMinutes: ER_TRIAGE_CONFIG.urgent.slaMinutes,
+        status: 'admitted',
+        assignedBedCode: 'S-03',
+        referralDestination: null,
+        referralReason: null,
+        updatedAt: minsAgoIso(840),
+      },
+    ];
+
+    this.referralRecords = [
+      {
+        id: 'RF-0081',
+        erRequestId: null,
+        rawHn: '0091008',
+        fromUnit: 'ER · ร.พ.ดอนพุด (Ward หญิงเต็ม)',
+        destinationHospital: 'โรงพยาบาลสระบุรี (รพศ.)',
+        reason: 'ตึกผู้ป่วยในหญิงครองเตียงเกิน 100% ต้องการหอผู้ป่วยกึ่งวิกฤตอายุรกรรม',
+        status: 'coordinating',
+        createdAt: minsAgoIso(27),
+      },
+      {
+        id: 'RF-0082',
+        erRequestId: null,
+        rawHn: '0091009',
+        fromUnit: 'ห้องแยกโรค · ร.พ.ดอนพุด',
+        destinationHospital: 'โรงพยาบาลพระพุทธบาท (รพท.)',
+        reason: 'ส่งต่อผู้ป่วยเฝ้าระวังระบบทางเดินหายใจรุนแรงเพื่อรับการดูแลเฉพาะทาง',
+        status: 'completed',
+        createdAt: minsAgoIso(195),
+      },
+    ];
+
+    for (const er of this.erRequests) {
+      this.vault.mapHn(er.rawHn);
+      this.vault.mapDoctor(er.rawDoctorCode);
+    }
+    for (const rf of this.referralRecords) {
+      this.vault.mapHn(rf.rawHn);
+    }
   }
 
   private async tryFetchFromLiveHosxp(): Promise<InternalHosxpAdmissionRow[] | null> {
-    if (!this.mysqlPool) return null;
+    if (this.hosxpAdminConfig.mode !== 'live_mysql' || !this.mysqlPool) return null;
     const t0 = Date.now();
     try {
       // Parameterized read-only query against HOSxP `ipt`, `ward`, `an_stat`
@@ -733,6 +1140,73 @@ class HosxpGateway {
         acknowledged: false,
       };
       this.alertHistory.unshift(event);
+
+      if (severity === 'critical' && this.systemSettings.enableAutoWebhookEscalation) {
+        void webhookService
+          .triggerEscalation({
+            dedupeKey: `ward-crit-${ward.wardCode}`,
+            triggerType: 'ward_capacity_critical',
+            severity: 'critical',
+            title: `${ward.wardShortName}: ${event.title}`,
+            detail: event.detail,
+            metadata: {
+              wardCode: ward.wardCode,
+              occupancyPct: pct,
+              occupiedBeds: occupied,
+              standardBeds: ward.standardBeds,
+            },
+          })
+          .catch(() => {});
+      }
+    }
+
+    const nowMs = Date.now();
+    for (const task of this.turnoverTasks) {
+      if (task.status === 'ready') continue;
+      const elapsed = Math.max(1, Math.round((nowMs - Date.parse(task.dischargedAt)) / 60000));
+      if (elapsed > task.slaTargetMinutes && this.systemSettings.enableAutoWebhookEscalation) {
+        void webhookService
+          .triggerEscalation({
+            dedupeKey: `hk-sla-${task.id}`,
+            triggerType: 'housekeeping_sla_breach',
+            severity: 'warning',
+            title: `งานทำความสะอาดเตียง ${task.bedCode} (${task.wardShortName}) เกิน SLA`,
+            detail: `รอดำเนินการแล้ว ${elapsed} นาที (เกณฑ์ ${task.slaTargetMinutes} นาที · ${task.assignedTeam})`,
+            metadata: {
+              taskId: task.id,
+              wardCode: task.wardCode,
+              bedCode: task.bedCode,
+              elapsedMinutes: elapsed,
+              slaTargetMinutes: task.slaTargetMinutes,
+            },
+          })
+          .catch(() => {});
+      }
+    }
+
+    for (const er of this.erRequests) {
+      if (er.status !== 'waiting_bed') continue;
+      const waitMins = Math.max(1, Math.round((nowMs - Date.parse(er.requestedAt)) / 60000));
+      if (waitMins > er.slaTargetMinutes && this.systemSettings.enableAutoWebhookEscalation) {
+        const ptToken = this.vault.mapHn(er.rawHn);
+        const ward = this.wardDefs.find((w) => w.wardCode === er.targetWardCode);
+        void webhookService
+          .triggerEscalation({
+            dedupeKey: `er-sla-${er.id}`,
+            triggerType: 'er_bed_wait_sla_breach',
+            severity: er.triageLevel === 'resuscitation' ? 'critical' : 'warning',
+            title: `ER รอเตียงเกิน SLA (${er.id} · ${ptToken})`,
+            detail: `รอเตียงเข้า ${ward?.wardShortName ?? er.targetWardCode} มาแล้ว ${waitMins} นาที (SLA ${er.slaTargetMinutes} นาที)`,
+            metadata: {
+              erRequestId: er.id,
+              patientToken: ptToken,
+              targetWardCode: er.targetWardCode,
+              waitingMinutes: waitMins,
+              slaTargetMinutes: er.slaTargetMinutes,
+            },
+          })
+          .catch(() => {});
+      }
     }
 
     if (this.alertHistory.length > 30) {
@@ -1190,30 +1664,40 @@ class HosxpGateway {
     };
 
     const flowCohort = timeWindow === '7d' ? windowRows : sourceRows;
-    const admitByHour = new Array<number>(24).fill(0);
-    const dischargeByHour = new Array<number>(24).fill(0);
+    const computeHourlySeries = (rows: InternalHosxpAdmissionRow[]): HourlyFlowPoint[] => {
+      const admitByHour = new Array<number>(24).fill(0);
+      const dischargeByHour = new Array<number>(24).fill(0);
 
-    for (const r of flowCohort) {
-      const ah = Math.max(0, Math.min(23, r.admitHour));
-      admitByHour[ah] += 1;
-      if (r.isDischarged && r.dischargeHour !== null) {
-        const dh = Math.max(0, Math.min(23, r.dischargeHour));
-        dischargeByHour[dh] += 1;
+      for (const r of rows) {
+        const ah = Math.max(0, Math.min(23, r.admitHour));
+        admitByHour[ah] += 1;
+        if (r.isDischarged && r.dischargeHour !== null) {
+          const dh = Math.max(0, Math.min(23, r.dischargeHour));
+          dischargeByHour[dh] += 1;
+        }
       }
-    }
 
-    const hourlyFlow: HourlyFlowPoint[] = Array.from({ length: 24 }, (_, hour) => {
-      const admissionsCount = admitByHour[hour];
-      const dischargesCount = dischargeByHour[hour];
-      return {
-        hour,
-        hourLabel: `${String(hour).padStart(2, '0')}:00`,
-        shiftName: getShiftName(hour),
-        admissionsCount,
-        dischargesCount,
-        netFlow: admissionsCount - dischargesCount,
-      };
-    });
+      return Array.from({ length: 24 }, (_, hour) => {
+        const admissionsCount = admitByHour[hour];
+        const dischargesCount = dischargeByHour[hour];
+        return {
+          hour,
+          hourLabel: `${String(hour).padStart(2, '0')}:00`,
+          shiftName: getShiftName(hour),
+          admissionsCount,
+          dischargesCount,
+          netFlow: admissionsCount - dischargesCount,
+        };
+      });
+    };
+
+    const hourlyFlow = computeHourlySeries(flowCohort);
+    const hourlyFlowByWard: Record<string, HourlyFlowPoint[]> = {};
+    for (const wd of this.wardDefs) {
+      hourlyFlowByWard[wd.wardCode] = computeHourlySeries(
+        flowCohort.filter((r) => r.wardCode === wd.wardCode)
+      );
+    }
 
     let peakAdmitPoint = hourlyFlow[10];
     let peakDischargePoint = hourlyFlow[11];
@@ -1274,13 +1758,16 @@ class HosxpGateway {
         : this.getSeverity(overallOccupancyPct);
     const vaultStats = this.vault.getStats();
 
+    const creds = this.getEffectiveDbCredentials();
     const hosxpStatus: HosxpConnectionStatus = {
       mode: isLive ? 'live_mysql' : 'hosxp_simulator',
-      envConfigured: Boolean(this.mysqlPool),
-      hostLabel: isLive ? 'HOSxP MySQL Gateway (Verified)' : 'HOSxP Live Stream (Don Phut Profile)',
-      databaseName: process.env.HOSXP_DB_NAME?.trim() || 'hos (Don Phut Schema)',
+      envConfigured: creds.source !== 'none',
+      hostLabel: isLive
+        ? `HOSxP MySQL (${creds.host}:${creds.port})`
+        : 'HOSxP Live Stream (Don Phut Profile)',
+      databaseName: creds.database || 'hos (Don Phut Schema)',
       lastSyncAt: new Date().toISOString(),
-      syncIntervalSeconds: 10,
+      syncIntervalSeconds: this.hosxpAdminConfig.syncIntervalSeconds,
       zeroPiiVerified: true,
       forbiddenFieldsBlocked: this.forbiddenFieldsBlocked,
       mappedPatientsInVault: vaultStats.mappedPatients,
@@ -1352,12 +1839,66 @@ class HosxpGateway {
           )
         : 100;
 
+    // Build Zero-PII ER Bed Queue & Hospital Referrals
+    const erBedQueue: ErBedRequest[] = this.erRequests.map((er) => {
+      const ptToken = this.vault.mapHn(er.rawHn);
+      const mdToken = this.vault.mapDoctor(er.rawDoctorCode);
+      const targetWard = this.wardDefs.find((w) => w.wardCode === er.targetWardCode);
+      const endMs = er.status === 'waiting_bed' ? nowMs : Date.parse(er.updatedAt);
+      const waitingMinutes = Math.max(1, Math.round((endMs - Date.parse(er.requestedAt)) / 60000));
+      return {
+        id: er.id,
+        anonymousPatientToken: ptToken,
+        anonymousDoctorToken: mdToken,
+        triageLevel: er.triageLevel,
+        triageLabel: ER_TRIAGE_CONFIG[er.triageLevel].label,
+        targetWardCode: er.targetWardCode,
+        targetWardShortName: targetWard?.wardShortName ?? er.targetWardCode,
+        acuityLevel: er.acuityLevel,
+        diagnosticGroup: er.diagnosticGroup,
+        requestedAt: er.requestedAt,
+        waitingMinutes,
+        slaTargetMinutes: er.slaTargetMinutes,
+        isSlaBreached: er.status === 'waiting_bed' && waitingMinutes > er.slaTargetMinutes,
+        status: er.status,
+        assignedBedCode: er.assignedBedCode,
+        referralDestination: er.referralDestination,
+        referralReason: er.referralReason,
+        updatedAt: er.updatedAt,
+      };
+    });
+
+    const referrals: HospitalReferralRecord[] = this.referralRecords.map((rf) => ({
+      id: rf.id,
+      erRequestId: rf.erRequestId,
+      anonymousPatientToken: this.vault.mapHn(rf.rawHn),
+      fromUnit: rf.fromUnit,
+      destinationHospital: rf.destinationHospital,
+      reason: rf.reason,
+      status: rf.status,
+      createdAt: rf.createdAt,
+      elapsedMinutes: Math.max(1, Math.round((nowMs - Date.parse(rf.createdAt)) / 60000)),
+    }));
+
+    const waitingErList = erBedQueue.filter((e) => e.status === 'waiting_bed');
+    const erWaitingCount = waitingErList.length;
+    const erSlaBreachedCount = waitingErList.filter((e) => e.isSlaBreached).length;
+    const activeReferralsCount = referrals.filter((r) => r.status !== 'completed').length;
+    const avgErWaitMinutes =
+      waitingErList.length > 0
+        ? Math.round(
+            waitingErList.reduce((sum, e) => sum + e.waitingMinutes, 0) / waitingErList.length
+          )
+        : 0;
+
     const snapshot: IpdDashboardSnapshot = {
-      hospitalName: 'โรงพยาบาลดอนพุด (Don Phut Hospital)',
+      hospitalName: this.systemSettings.hospitalName,
+      hospitalCode: this.systemSettings.hospitalCode,
       timeWindow,
       selectedDoctorToken,
       generatedAt: new Date().toISOString(),
       settings: { ...this.settings },
+      systemSettings: { ...this.systemSettings },
       hosxpStatus,
       summary: {
         totalStandardBeds,
@@ -1389,18 +1930,27 @@ class HosxpGateway {
         overdueCleanCount,
         avgTurnoverTatMinutes,
         slaCompliancePct,
+        erWaitingCount,
+        erSlaBreachedCount,
+        activeReferralsCount,
+        avgErWaitMinutes,
       },
       wards,
       attendingPhysicians,
       trend14d,
       hourlyFlow,
+      hourlyFlowByWard,
       losDistribution,
       turnoverTasks: computedTurnoverTasks,
+      erBedQueue,
+      referrals,
       activeAlerts,
       alertHistory: this.alertHistory.map((a) => ({
         ...a,
         acknowledged: this.acknowledgedAlertIds.has(a.id),
       })),
+      escalationLogs: webhookService.getLogs(),
+      webhookStatus: webhookService.getSummary(),
       pdpaAuditSamples,
     };
 
@@ -1516,7 +2066,9 @@ class HosxpGateway {
     if (!candidate.isSurgeBed) {
       const nowIso = new Date().toISOString();
       const isIso = ward.wardCode === '04';
-      const slaTarget = isIso ? 75 : 45;
+      const slaTarget = isIso
+        ? this.systemSettings.isolationCleanSlaMinutes
+        : this.systemSettings.standardCleanSlaMinutes;
       const adToken = this.vault.mapAn(candidate.rawAn);
       const task: BedTurnoverTask = {
         id: `HK-${ward.wardCode}-${candidate.bedCode}-${Date.now().toString().slice(-4)}`,
@@ -1617,6 +2169,16 @@ class HosxpGateway {
       maxWorkloadPct: Math.round(maxWorkload),
     };
 
+    try {
+      fs.writeFileSync(
+        SYSTEM_SETTINGS_FILE,
+        JSON.stringify({ ...this.systemSettings, ...this.settings }, null, 2),
+        'utf8'
+      );
+    } catch {
+      // Non-fatal
+    }
+
     this.evaluateAndRecordAlerts();
     await this.broadcastUpdate();
     return this.getSnapshot('realtime');
@@ -1624,6 +2186,269 @@ class HosxpGateway {
 
   async acknowledgeAlert(alertId: string): Promise<IpdDashboardSnapshot> {
     this.acknowledgedAlertIds.add(alertId);
+    await this.broadcastUpdate();
+    return this.getSnapshot('realtime');
+  }
+
+  async createErRequest(input: {
+    triageLevel?: ErPriorityLevel;
+    targetWardCode?: string;
+    acuityLevel?: number;
+    diagnosticGroup?: string;
+  }): Promise<IpdDashboardSnapshot> {
+    const triageLevel: ErPriorityLevel =
+      input.triageLevel === 'resuscitation' ||
+      input.triageLevel === 'emergent' ||
+      input.triageLevel === 'urgent'
+        ? input.triageLevel
+        : 'emergent';
+    const ward =
+      this.wardDefs.find((w) => w.wardCode === input.targetWardCode) ?? this.wardDefs[0];
+    const rawAcuity = Number(input.acuityLevel);
+    const acuityLevel: AcuityLevel =
+      rawAcuity === 1 || rawAcuity === 2 || rawAcuity === 3 || rawAcuity === 4
+        ? rawAcuity
+        : triageLevel === 'resuscitation'
+        ? 4
+        : triageLevel === 'emergent'
+        ? 3
+        : 2;
+    const dx =
+      typeof input.diagnosticGroup === 'string' && input.diagnosticGroup.trim().length > 0
+        ? input.diagnosticGroup.trim().slice(0, 120)
+        : DIAGNOSTIC_GROUPS[this.nextErSeq % DIAGNOSTIC_GROUPS.length];
+
+    this.nextErSeq += 1;
+    this.nextSimSeq += 1;
+    const rawHn = `009${this.nextSimSeq}`;
+    const docProfile =
+      ward.wardCode === '04'
+        ? DOCTOR_PROFILES[4]
+        : ward.wardCode === '03'
+        ? DOCTOR_PROFILES[2]
+        : DOCTOR_PROFILES[this.nextErSeq % DOCTOR_PROFILES.length];
+    const nowIso = new Date().toISOString();
+
+    const erSlaTarget =
+      triageLevel === 'resuscitation'
+        ? this.systemSettings.erResuscitationSlaMinutes
+        : triageLevel === 'emergent'
+        ? this.systemSettings.erEmergentSlaMinutes
+        : this.systemSettings.erUrgentSlaMinutes;
+
+    this.erRequests.unshift({
+      id: `ER-${String(this.nextErSeq).padStart(4, '0')}`,
+      rawHn,
+      rawDoctorCode: docProfile.rawCode,
+      triageLevel,
+      targetWardCode: ward.wardCode,
+      acuityLevel,
+      diagnosticGroup: dx,
+      requestedAt: nowIso,
+      slaTargetMinutes: erSlaTarget,
+      status: 'waiting_bed',
+      assignedBedCode: null,
+      referralDestination: null,
+      referralReason: null,
+      updatedAt: nowIso,
+    });
+
+    this.vault.mapHn(rawHn);
+    this.vault.mapDoctor(docProfile.rawCode);
+    await this.broadcastUpdate();
+    return this.getSnapshot('realtime');
+  }
+
+  async handleErRequestAction(
+    requestId: string,
+    params: {
+      action: 'assign_bed' | 'refer_out';
+      wardCode?: string;
+      destinationHospital?: string;
+      reason?: string;
+    }
+  ): Promise<IpdDashboardSnapshot> {
+    const er = this.erRequests.find((r) => r.id === requestId);
+    if (!er) {
+      throw new Error('ไม่พบคำขอจองเตียงจาก ER ที่ระบุ');
+    }
+    if (er.status !== 'waiting_bed') {
+      throw new Error('คำขอนี้ดำเนินการจัดสรรเตียงหรือส่งต่อแล้ว');
+    }
+
+    const nowIso = new Date().toISOString();
+    if (params.action === 'assign_bed') {
+      const ward =
+        this.wardDefs.find((w) => w.wardCode === (params.wardCode || er.targetWardCode)) ??
+        this.wardDefs.find((w) => w.wardCode === er.targetWardCode) ??
+        this.wardDefs[0];
+      const activeInWard = this.internalRows.filter(
+        (r) => !r.isDischarged && r.wardCode === ward.wardCode
+      );
+      const maxCap = ward.standardBeds + ward.surgeCapacity;
+      if (activeInWard.length >= maxCap) {
+        throw new Error(
+          `วอร์ด ${ward.wardShortName} เต็มความจุสูงสุด (${maxCap} เตียง) กรุณาเลือกวอร์ดอื่นหรือส่งต่อ รพ.แม่ข่าย`
+        );
+      }
+
+      const prefix =
+        ward.wardCode === '01'
+          ? 'M'
+          : ward.wardCode === '02'
+          ? 'F'
+          : ward.wardCode === '03'
+          ? 'S'
+          : 'ISO';
+      const usedBedCodes = new Set(activeInWard.map((r) => r.bedCode));
+      const dirtyBedCodes = new Set(
+        this.turnoverTasks
+          .filter((t) => t.wardCode === ward.wardCode && t.status !== 'ready')
+          .map((t) => t.bedCode)
+      );
+
+      let chosenBed: string | null = null;
+      let isSurgeBed = false;
+      for (let i = 1; i <= ward.standardBeds; i += 1) {
+        const candidate = `${prefix}-${String(i).padStart(2, '0')}`;
+        if (!usedBedCodes.has(candidate) && !dirtyBedCodes.has(candidate)) {
+          chosenBed = candidate;
+          isSurgeBed = false;
+          break;
+        }
+      }
+
+      if (!chosenBed) {
+        for (let s = 1; s <= ward.surgeCapacity; s += 1) {
+          const candidate = `${prefix}-S${s}`;
+          if (!usedBedCodes.has(candidate)) {
+            chosenBed = candidate;
+            isSurgeBed = true;
+            break;
+          }
+        }
+      }
+
+      if (!chosenBed) {
+        throw new Error(
+          `เตียงว่างใน ${ward.wardShortName} กำลังรอทำความสะอาด/ฆ่าเชื้อ กรุณายืนยันความพร้อมเตียงก่อน หรือส่งเข้าวอร์ดสำรอง`
+        );
+      }
+
+      this.nextSimSeq += 1;
+      const rawAn = `6900${this.nextSimSeq}`;
+      const docProfile =
+        DOCTOR_PROFILES.find((d) => d.rawCode === er.rawDoctorCode) ?? DOCTOR_PROFILES[0];
+
+      this.internalRows.unshift({
+        rawHn: er.rawHn,
+        rawAn,
+        rawDoctorCode: er.rawDoctorCode,
+        doctorSpecialty: docProfile.specialty,
+        wardCode: ward.wardCode,
+        bedCode: chosenBed,
+        isSurgeBed,
+        admittedHoursAgo: 0,
+        admitHour: new Date().getHours(),
+        losDays: 0.1,
+        acuityLevel: er.acuityLevel,
+        diagnosticGroup: er.diagnosticGroup,
+        expectedDischargeToday: false,
+        isDischarged: false,
+        dischargedHoursAgo: null,
+        dischargeHour: null,
+        priorAdmissionWithin28d: false,
+      });
+
+      this.vault.mapAn(rawAn);
+      er.status = 'admitted';
+      er.assignedBedCode = `${ward.wardShortName} · ${chosenBed}`;
+      er.updatedAt = nowIso;
+
+      this.evaluateAndRecordAlerts();
+      await this.broadcastUpdate();
+      return this.getSnapshot('realtime');
+    }
+
+    // refer_out
+    const dest =
+      typeof params.destinationHospital === 'string' && params.destinationHospital.trim().length > 0
+        ? params.destinationHospital.trim().slice(0, 120)
+        : 'โรงพยาบาลสระบุรี (รพศ.)';
+    const reason =
+      typeof params.reason === 'string' && params.reason.trim().length > 0
+        ? params.reason.trim().slice(0, 200)
+        : 'หอผู้ป่วยในเป้าหมายเกินขีดความสามารถรองรับ ประสานส่งต่อ รพ.แม่ข่าย';
+
+    er.status = 'referred_out';
+    er.referralDestination = dest;
+    er.referralReason = reason;
+    er.updatedAt = nowIso;
+
+    this.nextReferralSeq += 1;
+    const rfId = `RF-${String(this.nextReferralSeq).padStart(4, '0')}`;
+    const targetWard = this.wardDefs.find((w) => w.wardCode === er.targetWardCode);
+    const ptToken = this.vault.mapHn(er.rawHn);
+    this.referralRecords.unshift({
+      id: rfId,
+      erRequestId: er.id,
+      rawHn: er.rawHn,
+      fromUnit: `ER · ร.พ.ดอนพุด (${targetWard?.wardShortName ?? er.targetWardCode})`,
+      destinationHospital: dest,
+      reason,
+      status: 'coordinating',
+      createdAt: nowIso,
+    });
+
+    await webhookService.triggerEscalation({
+      triggerType: 'manual_escalation',
+      severity: 'warning',
+      title: `ส่งต่อผู้ป่วย ${ptToken} จาก ER ไปยัง ${dest}`,
+      detail: `${rfId} (${er.id}) · ${reason}`,
+      metadata: {
+        referralId: rfId,
+        erRequestId: er.id,
+        patientToken: ptToken,
+        destinationHospital: dest,
+      },
+    });
+
+    await this.broadcastUpdate();
+    return this.getSnapshot('realtime');
+  }
+
+  async handleReferralAction(
+    referralId: string,
+    nextStatus: 'in_transit' | 'completed'
+  ): Promise<IpdDashboardSnapshot> {
+    const rf = this.referralRecords.find((r) => r.id === referralId);
+    if (!rf) {
+      throw new Error('ไม่พบรายการส่งต่อผู้ป่วยที่ระบุ');
+    }
+    rf.status = nextStatus;
+    await this.broadcastUpdate();
+    return this.getSnapshot('realtime');
+  }
+
+  async triggerManualEscalation(note?: string): Promise<IpdDashboardSnapshot> {
+    const snapshot = await this.getSnapshot('realtime');
+    const cleanNote =
+      typeof note === 'string' && note.trim().length > 0
+        ? note.trim().slice(0, 200)
+        : 'แจ้งยกระดับสถานการณ์เตียงผู้ป่วยในและคิว ER ต่อผู้บริหารเวร';
+
+    await webhookService.triggerEscalation({
+      triggerType: 'manual_escalation',
+      severity: snapshot.summary.hospitalAlertStatus === 'critical' ? 'critical' : 'warning',
+      title: `Manual Escalation · ครองเตียงรวม ${snapshot.summary.overallOccupancyPct}%`,
+      detail: `${cleanNote} (ER รอเตียง ${snapshot.summary.erWaitingCount} ราย · เตียงรอทำความสะอาด ${snapshot.summary.pendingCleanCount} เตียง)`,
+      metadata: {
+        overallOccupancyPct: snapshot.summary.overallOccupancyPct,
+        erWaitingCount: snapshot.summary.erWaitingCount,
+        pendingCleanCount: snapshot.summary.pendingCleanCount,
+      },
+    });
+
     await this.broadcastUpdate();
     return this.getSnapshot('realtime');
   }
@@ -1649,6 +2474,360 @@ class HosxpGateway {
 
   getSettings(): ThresholdSettings {
     return { ...this.settings };
+  }
+
+  getSystemSettings(): SystemOperationsSettings {
+    return { ...this.systemSettings };
+  }
+
+  getHosxpAdminConfig(): HosxpConnectionAdminConfig {
+    const creds = this.getEffectiveDbCredentials();
+    return {
+      mode: this.hosxpAdminConfig.mode,
+      source: creds.source,
+      host: creds.host,
+      port: creds.port,
+      database: creds.database,
+      user: creds.user,
+      hasPassword: Boolean(creds.password),
+      sslEnabled: this.hosxpAdminConfig.sslEnabled,
+      syncIntervalSeconds: this.hosxpAdminConfig.syncIntervalSeconds,
+      queryTimeoutMs: this.hosxpAdminConfig.queryTimeoutMs,
+      lastTestStatus: this.hosxpAdminConfig.lastTestStatus,
+      lastTestedAt: this.hosxpAdminConfig.lastTestedAt,
+      lastTestMessage: this.hosxpAdminConfig.lastTestMessage,
+      lastTestLatencyMs: this.hosxpAdminConfig.lastTestLatencyMs,
+    };
+  }
+
+  private validateDbHostInput(rawHost: string): string {
+    const host = rawHost.trim();
+    if (!host) return '';
+    if (host.length > 120 || !/^[a-zA-Z0-9.:-]+$/.test(host)) {
+      throw new Error('รูปแบบชื่อโฮสต์หรือ IP ของฐานข้อมูล HOSxP ไม่ถูกต้อง');
+    }
+    const lower = host.toLowerCase();
+    if (lower === '169.254.169.254' || lower === '0.0.0.0' || lower === 'metadata.google.internal') {
+      throw new Error('ไม่อนุญาตให้เชื่อมต่อฐานข้อมูลไปยังที่อยู่ Metadata หรือ 0.0.0.0');
+    }
+    return host;
+  }
+
+  async updateHosxpConfig(input: {
+    mode?: 'live_mysql' | 'hosxp_simulator';
+    host?: string;
+    port?: number;
+    database?: string;
+    user?: string;
+    password?: string;
+    clearPassword?: boolean;
+    sslEnabled?: boolean;
+    syncIntervalSeconds?: number;
+    queryTimeoutMs?: number;
+  }): Promise<HosxpConnectionAdminConfig> {
+    const mode = input.mode === 'live_mysql' ? 'live_mysql' : 'hosxp_simulator';
+    const host = this.validateDbHostInput(typeof input.host === 'string' ? input.host : '');
+    const port = Math.round(Number(input.port ?? this.hosxpAdminConfig.port));
+    const database =
+      typeof input.database === 'string' && input.database.trim().length > 0
+        ? input.database.trim()
+        : 'hos';
+    const user = typeof input.user === 'string' ? input.user.trim() : '';
+    const syncIntervalSeconds = Math.round(
+      Number(input.syncIntervalSeconds ?? this.hosxpAdminConfig.syncIntervalSeconds)
+    );
+    const queryTimeoutMs = Math.round(
+      Number(input.queryTimeoutMs ?? this.hosxpAdminConfig.queryTimeoutMs)
+    );
+
+    if (!Number.isFinite(port) || port < 1 || port > 65535) {
+      throw new Error('พอร์ตฐานข้อมูลต้องอยู่ระหว่าง 1 ถึง 65535');
+    }
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(database)) {
+      throw new Error('ชื่อฐานข้อมูล HOSxP ไม่ถูกต้อง (อนุญาตเฉพาะตัวอักษร ตัวเลข _ และ -)');
+    }
+    if (user && !/^[a-zA-Z0-9_.@-]{1,64}$/.test(user)) {
+      throw new Error('ชื่อผู้ใช้ฐานข้อมูล (DB User) ไม่ถูกต้อง');
+    }
+    if (!Number.isFinite(syncIntervalSeconds) || syncIntervalSeconds < 5 || syncIntervalSeconds > 300) {
+      throw new Error('รอบเวลาซิงค์ข้อมูลต้องอยู่ระหว่าง 5 ถึง 300 วินาที');
+    }
+    if (!Number.isFinite(queryTimeoutMs) || queryTimeoutMs < 1000 || queryTimeoutMs > 15000) {
+      throw new Error('ค่า Query Timeout ต้องอยู่ระหว่าง 1,000 ถึง 15,000 มิลลิวินาที');
+    }
+    if (mode === 'live_mysql' && (!host || !user)) {
+      throw new Error('โหมดเชื่อมต่อ MySQL จริงต้องระบุ Host และชื่อผู้ใช้ฐานข้อมูล HOSxP');
+    }
+
+    if (input.clearPassword) {
+      this.runtimeDbPassword = '';
+    } else if (typeof input.password === 'string' && input.password.length > 0) {
+      this.runtimeDbPassword = input.password;
+    }
+
+    this.hosxpAdminConfig = {
+      ...this.hosxpAdminConfig,
+      mode,
+      host,
+      port,
+      database,
+      user,
+      sslEnabled: Boolean(input.sslEnabled),
+      syncIntervalSeconds,
+      queryTimeoutMs,
+    };
+
+    const toPersist: PersistedHosxpConfig = {
+      mode: this.hosxpAdminConfig.mode,
+      host: this.hosxpAdminConfig.host,
+      port: this.hosxpAdminConfig.port,
+      database: this.hosxpAdminConfig.database,
+      user: this.hosxpAdminConfig.user,
+      sslEnabled: this.hosxpAdminConfig.sslEnabled,
+      syncIntervalSeconds: this.hosxpAdminConfig.syncIntervalSeconds,
+      queryTimeoutMs: this.hosxpAdminConfig.queryTimeoutMs,
+    };
+
+    try {
+      fs.writeFileSync(HOSXP_CONFIG_FILE, JSON.stringify(toPersist, null, 2), 'utf8');
+    } catch {
+      // Non-fatal
+    }
+
+    this.initMysqlPoolIfConfigured();
+    await this.broadcastUpdate();
+    return this.getHosxpAdminConfig();
+  }
+
+  async testHosxpConnection(draft?: {
+    host?: string;
+    port?: number;
+    database?: string;
+    user?: string;
+    password?: string;
+    sslEnabled?: boolean;
+    queryTimeoutMs?: number;
+  }): Promise<HosxpConnectionAdminConfig> {
+    const savedCreds = this.getEffectiveDbCredentials();
+    const host = this.validateDbHostInput(
+      typeof draft?.host === 'string' && draft.host.trim() ? draft.host : savedCreds.host
+    );
+    const port = Math.round(Number(draft?.port ?? savedCreds.port));
+    const database =
+      typeof draft?.database === 'string' && draft.database.trim()
+        ? draft.database.trim()
+        : savedCreds.database;
+    const user =
+      typeof draft?.user === 'string' && draft.user.trim() ? draft.user.trim() : savedCreds.user;
+    const password =
+      typeof draft?.password === 'string' && draft.password.length > 0
+        ? draft.password
+        : savedCreds.password;
+    const sslEnabled =
+      typeof draft?.sslEnabled === 'boolean' ? draft.sslEnabled : this.hosxpAdminConfig.sslEnabled;
+    const timeoutMs = Math.min(
+      5000,
+      Math.max(1000, Math.round(Number(draft?.queryTimeoutMs ?? this.hosxpAdminConfig.queryTimeoutMs)))
+    );
+
+    if (!host || !user || !database) {
+      this.hosxpAdminConfig.lastTestStatus = 'failed';
+      this.hosxpAdminConfig.lastTestedAt = new Date().toISOString();
+      this.hosxpAdminConfig.lastTestMessage = 'กรุณาระบุ Host, Database และ DB User ก่อนทดสอบการเชื่อมต่อ';
+      this.hosxpAdminConfig.lastTestLatencyMs = null;
+      return this.getHosxpAdminConfig();
+    }
+
+    const t0 = Date.now();
+    let conn: mysql.Connection | null = null;
+    try {
+      conn = await mysql.createConnection({
+        host,
+        port: Number.isFinite(port) && port >= 1 && port <= 65535 ? port : 3306,
+        user,
+        password,
+        database,
+        ssl: sslEnabled ? { rejectUnauthorized: false } : undefined,
+        connectTimeout: timeoutMs,
+      });
+      await conn.query('SELECT 1 AS ok');
+      const [rows] = await conn.query<mysql.RowDataPacket[]>(
+        'SELECT COUNT(*) AS active_ipd FROM ipt WHERE dchdate IS NULL'
+      );
+      const latency = Math.max(1, Date.now() - t0);
+      const activeCount = Number(rows?.[0]?.active_ipd ?? 0);
+
+      this.hosxpAdminConfig.lastTestStatus = 'connected';
+      this.hosxpAdminConfig.lastTestedAt = new Date().toISOString();
+      this.hosxpAdminConfig.lastTestLatencyMs = latency;
+      this.hosxpAdminConfig.lastTestMessage = `เชื่อมต่อฐานข้อมูล HOSxP สำเร็จ (พบผู้ป่วยครองเตียงในตาราง ipt ${activeCount} ราย · ${latency} ms)`;
+    } catch (err) {
+      const latency = Math.max(1, Date.now() - t0);
+      const code = (err as { code?: string })?.code;
+      const safeReason =
+        code === 'ECONNREFUSED'
+          ? 'ปฏิเสธการเชื่อมต่อจากปลายทาง (ECONNREFUSED)'
+          : code === 'ETIMEDOUT' || code === 'ENETUNREACH'
+          ? 'ไม่สามารถเข้าถึงเซิร์ฟเวอร์ HOSxP ภายในเวลาที่กำหนด (Timeout/Unreachable)'
+          : code === 'ER_ACCESS_DENIED_ERROR'
+          ? 'ชื่อผู้ใช้หรือรหัสผ่านฐานข้อมูล HOSxP ไม่ถูกต้อง'
+          : code === 'ER_BAD_DB_ERROR'
+          ? `ไม่พบฐานข้อมูล ${database} บนเซิร์ฟเวอร์ปลายทาง`
+          : code === 'ER_NO_SUCH_TABLE'
+          ? 'เชื่อมต่อเซิร์ฟเวอร์ได้ แต่ไม่พบตาราง ipt ในฐานข้อมูลที่ระบุ'
+          : 'ไม่สามารถเชื่อมต่อฐานข้อมูล HOSxP ได้ กรุณาตรวจสอบเครือข่าย VPN/LAN และพอร์ต';
+
+      this.hosxpAdminConfig.lastTestStatus = 'failed';
+      this.hosxpAdminConfig.lastTestedAt = new Date().toISOString();
+      this.hosxpAdminConfig.lastTestLatencyMs = latency;
+      this.hosxpAdminConfig.lastTestMessage = safeReason;
+    } finally {
+      if (conn) {
+        await conn.end().catch(() => {});
+      }
+    }
+
+    return this.getHosxpAdminConfig();
+  }
+
+  async updateSystemAndThresholdSettings(
+    input: Partial<SystemOperationsSettings & ThresholdSettings>
+  ): Promise<{ systemSettings: SystemOperationsSettings; settings: ThresholdSettings }> {
+    const hospitalName =
+      typeof input.hospitalName === 'string' && input.hospitalName.trim().length > 0
+        ? input.hospitalName.trim().slice(0, 120)
+        : this.systemSettings.hospitalName;
+    const hospitalCode =
+      typeof input.hospitalCode === 'string' && input.hospitalCode.trim().length > 0
+        ? input.hospitalCode.trim().slice(0, 20)
+        : this.systemSettings.hospitalCode;
+
+    const stdClean = Math.round(
+      Number(input.standardCleanSlaMinutes ?? this.systemSettings.standardCleanSlaMinutes)
+    );
+    const isoClean = Math.round(
+      Number(input.isolationCleanSlaMinutes ?? this.systemSettings.isolationCleanSlaMinutes)
+    );
+    const erResus = Math.round(
+      Number(input.erResuscitationSlaMinutes ?? this.systemSettings.erResuscitationSlaMinutes)
+    );
+    const erEmerg = Math.round(
+      Number(input.erEmergentSlaMinutes ?? this.systemSettings.erEmergentSlaMinutes)
+    );
+    const erUrgent = Math.round(
+      Number(input.erUrgentSlaMinutes ?? this.systemSettings.erUrgentSlaMinutes)
+    );
+
+    if (
+      !Number.isFinite(stdClean) ||
+      stdClean < 10 ||
+      stdClean > 180 ||
+      !Number.isFinite(isoClean) ||
+      isoClean < 15 ||
+      isoClean > 240
+    ) {
+      throw new Error('ค่า SLA การทำความสะอาดเตียงต้องอยู่ระหว่าง 10–180 นาที (แยกโรค 15–240 นาที)');
+    }
+    if (
+      !Number.isFinite(erResus) ||
+      erResus < 5 ||
+      erResus > 60 ||
+      !Number.isFinite(erEmerg) ||
+      erEmerg < 10 ||
+      erEmerg > 120 ||
+      !Number.isFinite(erUrgent) ||
+      erUrgent < 15 ||
+      erUrgent > 240
+    ) {
+      throw new Error('ค่า SLA คิวเตียง ER ต้องอยู่ในช่วงที่กำหนด (5–240 นาที)');
+    }
+
+    const defaultTimeWindow: TimeWindow =
+      input.defaultTimeWindow === '7d' ||
+      input.defaultTimeWindow === '30d' ||
+      input.defaultTimeWindow === 'realtime'
+        ? input.defaultTimeWindow
+        : this.systemSettings.defaultTimeWindow;
+
+    const enableAutoWebhookEscalation =
+      typeof input.enableAutoWebhookEscalation === 'boolean'
+        ? input.enableAutoWebhookEscalation
+        : this.systemSettings.enableAutoWebhookEscalation;
+
+    // Validate & apply ThresholdSettings via existing updater if included
+    const warning = Number(input.warningOccupancyPct ?? this.settings.warningOccupancyPct);
+    const critical = Number(input.criticalOccupancyPct ?? this.settings.criticalOccupancyPct);
+    const longStay = Number(input.longStayThresholdDays ?? this.settings.longStayThresholdDays);
+    const maxWorkload = Number(input.maxWorkloadPct ?? this.settings.maxWorkloadPct);
+    if (
+      !Number.isFinite(warning) ||
+      !Number.isFinite(critical) ||
+      !Number.isFinite(longStay) ||
+      !Number.isFinite(maxWorkload) ||
+      warning < 50 ||
+      warning > 99 ||
+      critical <= warning ||
+      critical > 120 ||
+      longStay < 3 ||
+      longStay > 30 ||
+      maxWorkload < 70 ||
+      maxWorkload > 150
+    ) {
+      throw new Error('ค่าเกณฑ์แจ้งเตือนไม่ถูกต้อง (Warning ต้องอยู่ระหว่าง 50–99% และน้อยกว่า Critical)');
+    }
+
+    this.settings = {
+      warningOccupancyPct: Math.round(warning),
+      criticalOccupancyPct: Math.round(critical),
+      longStayThresholdDays: Math.round(longStay),
+      maxWorkloadPct: Math.round(maxWorkload),
+    };
+
+    this.systemSettings = {
+      hospitalName,
+      hospitalCode,
+      standardCleanSlaMinutes: stdClean,
+      isolationCleanSlaMinutes: isoClean,
+      erResuscitationSlaMinutes: erResus,
+      erEmergentSlaMinutes: erEmerg,
+      erUrgentSlaMinutes: erUrgent,
+      defaultTimeWindow,
+      enableAutoWebhookEscalation,
+    };
+
+    // Apply updated SLA targets to currently pending tasks/requests cleanly
+    for (const task of this.turnoverTasks) {
+      if (task.status !== 'ready') {
+        task.slaTargetMinutes = task.isIsolationClean ? isoClean : stdClean;
+      }
+    }
+    for (const er of this.erRequests) {
+      if (er.status === 'waiting_bed') {
+        er.slaTargetMinutes =
+          er.triageLevel === 'resuscitation'
+            ? erResus
+            : er.triageLevel === 'emergent'
+            ? erEmerg
+            : erUrgent;
+      }
+    }
+
+    try {
+      fs.writeFileSync(
+        SYSTEM_SETTINGS_FILE,
+        JSON.stringify({ ...this.systemSettings, ...this.settings }, null, 2),
+        'utf8'
+      );
+    } catch {
+      // Non-fatal
+    }
+
+    this.evaluateAndRecordAlerts();
+    await this.broadcastUpdate();
+    return {
+      systemSettings: this.getSystemSettings(),
+      settings: this.getSettings(),
+    };
   }
 
   async updateWardConfig(

@@ -85,9 +85,13 @@ export function WardCapacityView({
   };
 
   const getStatusStyle = (status: WardSummary['alertStatus']) => {
-    if (status === 'critical') return 'text-red-700 bg-red-50 border-red-200';
-    if (status === 'warning') return 'text-amber-700 bg-amber-50 border-amber-200';
-    return 'text-emerald-700 bg-emerald-50 border-emerald-200';
+    if (status === 'critical') {
+      return 'text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border-red-200 dark:border-red-900/70';
+    }
+    if (status === 'warning') {
+      return 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-900/70';
+    }
+    return 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900/70';
   };
 
   const handleExportPdf = async () => {
@@ -131,15 +135,17 @@ export function WardCapacityView({
     <div className="space-y-6">
       <div className={showReportPreview ? 'space-y-6 print:hidden' : 'space-y-6'}>
         {/* Report Action & Export Strip */}
-        <section className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3 print:hidden">
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3 print:hidden">
           <div className="space-y-0.5 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-sm font-semibold text-slate-900">
+              <h1 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 รายงานความหนาแน่นเตียงและผังเตียงรายวอร์ด (Ward Capacity &amp; Bed Matrix)
               </h1>
-              <span className="text-xs font-medium text-emerald-700">· PDPA Zero-PII</span>
+              <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                · PDPA Zero-PII
+              </span>
             </div>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               ส่งออกรายงาน PDF ขนาด A4 แนวนอนตามขอบเขตวอร์ดและตัวกรองที่เลือก พร้อมตารางสรุปและผังเตียงสมมติ (PT / AD / MD)
             </p>
           </div>
@@ -148,7 +154,7 @@ export function WardCapacityView({
             <button
               type="button"
               onClick={() => setShowReportPreview(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
               ตัวอย่างรายงาน / พิมพ์
@@ -157,7 +163,7 @@ export function WardCapacityView({
               type="button"
               disabled={exportingPdf}
               onClick={handleExportPdf}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-md bg-teal-800 text-white hover:bg-teal-900 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-md bg-teal-800 dark:bg-teal-700 text-white hover:bg-teal-900 dark:hover:bg-teal-600 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <FileDown className="w-3.5 h-3.5" />
               {exportingPdf ? 'กำลังสร้างไฟล์ PDF...' : 'ส่งออกรายงาน PDF'}
@@ -169,8 +175,8 @@ export function WardCapacityView({
           <div
             className={`rounded-lg border px-4 py-2.5 text-xs flex items-center justify-between gap-3 print:hidden ${
               pdfFeedback.type === 'success'
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                : 'bg-red-50 border-red-200 text-red-800'
+                ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-900/70 text-emerald-800 dark:text-emerald-200'
+                : 'bg-red-50 dark:bg-red-950/60 border-red-200 dark:border-red-900/70 text-red-800 dark:text-red-200'
             }`}
           >
             <span className="inline-flex items-center gap-2 font-medium">
@@ -184,7 +190,7 @@ export function WardCapacityView({
             <button
               type="button"
               onClick={() => setPdfFeedback(null)}
-              className="text-slate-500 hover:text-slate-800 cursor-pointer"
+              className="text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
               aria-label="ปิดการแจ้งเตือน"
             >
               <X className="w-4 h-4" />
@@ -193,15 +199,15 @@ export function WardCapacityView({
         )}
 
         {/* Filter & Ward Switcher Bar */}
-        <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 print:hidden">
-          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 print:hidden">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-md">
             <button
               type="button"
               onClick={() => setSelectedWardCode('ALL')}
               className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 selectedWardCode === 'ALL'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               ทุกวอร์ด ({wards.length})
@@ -213,8 +219,8 @@ export function WardCapacityView({
                 onClick={() => setSelectedWardCode(w.wardCode)}
                 className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   selectedWardCode === w.wardCode
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
                 {w.wardShortName} ({w.occupiedBeds}/{w.standardBeds})
@@ -222,7 +228,7 @@ export function WardCapacityView({
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-md">
             {BED_FILTER_OPTIONS.map((tab) => (
               <button
                 key={tab.id}
@@ -230,8 +236,8 @@ export function WardCapacityView({
                 onClick={() => setBedFilter(tab.id)}
                 className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   bedFilter === tab.id
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
                 {tab.id === 'longstay' ? `นอนนาน ≥${settings.longStayThresholdDays} วัน` : tab.label}
@@ -248,12 +254,14 @@ export function WardCapacityView({
             return (
               <section
                 key={ward.wardCode}
-                className="bg-white border border-slate-200 rounded-lg overflow-hidden"
+                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden"
               >
-                <div className="p-5 border-b border-slate-200 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
+                <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-3">
-                      <h2 className="text-base font-semibold text-slate-900">{ward.wardName}</h2>
+                      <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                        {ward.wardName}
+                      </h2>
                       <span
                         className={`text-xs font-medium px-2 py-0.5 rounded border ${getStatusStyle(
                           ward.alertStatus
@@ -262,7 +270,7 @@ export function WardCapacityView({
                         {getStatusLabel(ward.alertStatus)} · {ward.occupancyPct}%
                       </span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                       <span>{ward.wardType}</span>
                       <span aria-hidden="true">·</span>
                       <span className="font-mono-tabular">
@@ -271,7 +279,7 @@ export function WardCapacityView({
                       {ward.surgeBedsInUse > 0 && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="text-red-700 font-medium font-mono-tabular">
+                          <span className="text-red-700 dark:text-red-400 font-medium font-mono-tabular">
                             เปิดเตียงเสริม {ward.surgeBedsInUse} เตียง
                           </span>
                         </>
@@ -293,7 +301,7 @@ export function WardCapacityView({
                         ward.occupiedBeds >= ward.standardBeds + ward.surgeCapacity
                       }
                       onClick={() => onSimulateAdmit(ward.wardCode, false)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <UserPlus className="w-3.5 h-3.5" />
                       รับผู้ป่วยใหม่ (HOSxP)
@@ -305,7 +313,7 @@ export function WardCapacityView({
                         ward.occupiedBeds >= ward.standardBeds + ward.surgeCapacity
                       }
                       onClick={() => onSimulateAdmit(ward.wardCode, true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <UserPlus className="w-3.5 h-3.5" />
                       รับเข้าซ้ำ 28 วัน
@@ -314,7 +322,7 @@ export function WardCapacityView({
                       type="button"
                       disabled={busyAction !== null || ward.occupiedBeds === 0}
                       onClick={() => onSimulateDischarge(ward.wardCode)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md bg-teal-800 text-white hover:bg-teal-900 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md bg-teal-800 dark:bg-teal-700 text-white hover:bg-teal-900 dark:hover:bg-teal-600 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <UserMinus className="w-3.5 h-3.5" />
                       จำหน่ายผู้ป่วย
@@ -325,7 +333,7 @@ export function WardCapacityView({
                 {/* Bed Matrix Grid */}
                 <div className="p-5">
                   {filteredBeds.length === 0 ? (
-                    <div className="py-8 text-center text-sm text-slate-500">
+                    <div className="py-8 text-center text-sm text-slate-500 dark:text-slate-400">
                       ไม่พบเตียงที่ตรงกับตัวกรองในวอร์ดนี้
                     </div>
                   ) : (
@@ -344,66 +352,70 @@ export function WardCapacityView({
                             onClick={() => setInspectedBed(bed)}
                             className={`text-left p-3.5 rounded-md border transition-colors cursor-pointer ${
                               isSelected
-                                ? 'border-teal-700 bg-teal-50/40'
+                                ? 'border-teal-700 dark:border-teal-500 bg-teal-50/40 dark:bg-teal-950/40'
                                 : bed.occupied
                                 ? bed.isSurgeBed
-                                  ? 'border-red-300 bg-red-50/40 hover:border-red-400'
+                                  ? 'border-red-300 dark:border-red-900 bg-red-50/40 dark:bg-red-950/30 hover:border-red-400 dark:hover:border-red-700'
                                   : isLongStay
-                                  ? 'border-amber-300 bg-amber-50/30 hover:border-amber-400'
-                                  : 'border-slate-200 bg-white hover:border-slate-300'
-                                : 'border-dashed border-slate-200 bg-slate-50/60 hover:border-slate-300'
+                                  ? 'border-amber-300 dark:border-amber-800 bg-amber-50/30 dark:bg-amber-950/30 hover:border-amber-400 dark:hover:border-amber-700'
+                                  : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'
+                                : 'border-dashed border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/50 hover:border-slate-300 dark:hover:border-slate-600'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2 mb-2">
-                              <span className="inline-flex items-center gap-1.5 font-mono-tabular text-xs font-semibold text-slate-900">
-                                <BedDouble className="w-3.5 h-3.5 text-slate-500" />
+                              <span className="inline-flex items-center gap-1.5 font-mono-tabular text-xs font-semibold text-slate-900 dark:text-slate-100">
+                                <BedDouble className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
                                 {bed.bedCode}
                                 {bed.isSurgeBed && (
-                                  <span className="text-red-700 font-sans font-medium">
+                                  <span className="text-red-700 dark:text-red-400 font-sans font-medium">
                                     · เตียงเสริม
                                   </span>
                                 )}
                               </span>
                               {bed.occupied ? (
-                                <span className="font-mono-tabular text-xs font-semibold text-teal-800">
+                                <span className="font-mono-tabular text-xs font-semibold text-teal-800 dark:text-teal-400">
                                   {bed.anonymousPatientToken}
                                 </span>
                               ) : bed.housekeepingStatus === 'awaiting_clean' ? (
-                                <span className="text-xs text-amber-700 font-semibold font-mono-tabular">
+                                <span className="text-xs text-amber-700 dark:text-amber-400 font-semibold font-mono-tabular">
                                   รอทำความสะอาด · {bed.turnoverElapsedMinutes ?? 1} น.
                                 </span>
                               ) : bed.housekeepingStatus === 'cleaning' ? (
-                                <span className="text-xs text-teal-800 font-semibold font-mono-tabular">
+                                <span className="text-xs text-teal-800 dark:text-teal-400 font-semibold font-mono-tabular">
                                   กำลังฆ่าเชื้อ · {bed.turnoverElapsedMinutes ?? 1} น.
                                 </span>
                               ) : (
-                                <span className="text-xs text-emerald-700 font-medium">ว่าง · พร้อมรับ</span>
+                                <span className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">
+                                  ว่าง · พร้อมรับ
+                                </span>
                               )}
                             </div>
 
                             {bed.occupied ? (
                               <div className="space-y-1.5">
-                                <div className="flex items-center justify-between text-xs text-slate-600">
+                                <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
                                   <span className="font-mono-tabular">
                                     {bed.anonymousAdmissionToken} · {bed.anonymousDoctorToken}
                                   </span>
                                   <span
                                     className={`font-mono-tabular font-medium ${
-                                      isLongStay ? 'text-amber-700' : 'text-slate-700'
+                                      isLongStay
+                                        ? 'text-amber-700 dark:text-amber-400'
+                                        : 'text-slate-700 dark:text-slate-300'
                                     }`}
                                   >
                                     นอน {bed.losDays} วัน
                                   </span>
                                 </div>
-                                <p className="text-xs text-slate-600 truncate">
+                                <p className="text-xs text-slate-600 dark:text-slate-400 truncate">
                                   {bed.diagnosticGroup}
                                 </p>
-                                <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-slate-500">
+                                <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-slate-500 dark:text-slate-400">
                                   <span>ระดับความรุนแรง {bed.acuityLevel}</span>
                                   {bed.isReadmission28d && (
                                     <>
                                       <span aria-hidden="true">·</span>
-                                      <span className="text-amber-700 font-medium">
+                                      <span className="text-amber-700 dark:text-amber-400 font-medium">
                                         รับซ้ำ ≤28 วัน
                                       </span>
                                     </>
@@ -411,7 +423,7 @@ export function WardCapacityView({
                                   {bed.expectedDischargeToday && (
                                     <>
                                       <span aria-hidden="true">·</span>
-                                      <span className="text-teal-800 font-medium">
+                                      <span className="text-teal-800 dark:text-teal-400 font-medium">
                                         จำหน่ายวันนี้
                                       </span>
                                     </>
@@ -419,15 +431,15 @@ export function WardCapacityView({
                                 </div>
                               </div>
                             ) : bed.housekeepingStatus === 'awaiting_clean' ? (
-                              <p className="text-xs text-amber-800">
+                              <p className="text-xs text-amber-800 dark:text-amber-300">
                                 เพิ่งจำหน่ายผู้ป่วย · แจ้งทีมแม่บ้านแล้ว (ยังไม่พร้อมรับเคสใหม่)
                               </p>
                             ) : bed.housekeepingStatus === 'cleaning' ? (
-                              <p className="text-xs text-teal-800">
+                              <p className="text-xs text-teal-800 dark:text-teal-300">
                                 ทีมแม่บ้านกำลังทำความสะอาดและฆ่าเชื้อเตียง
                               </p>
                             ) : (
-                              <p className="text-xs text-slate-500">
+                              <p className="text-xs text-slate-500 dark:text-slate-400">
                                 พร้อมรับผู้ป่วยใหม่จาก ER / OPD
                               </p>
                             )}
@@ -444,20 +456,20 @@ export function WardCapacityView({
 
         {/* Zero-PII Bed Inspector Drawer/Card */}
         {inspectedBed && (
-          <div className="bg-white border border-slate-200 rounded-lg p-5 print:hidden">
-            <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-slate-200">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 print:hidden">
+            <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
               <div>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   รายละเอียดเตียงแบบ Zero-PII (ข้อมูลระบุตัวตนถูกแปลงฝั่งเซิร์ฟเวอร์)
                 </p>
-                <h3 className="text-base font-semibold text-slate-900 mt-0.5">
+                <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
                   {inspectedBed.wardName} · เตียง {inspectedBed.bedCode}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setInspectedBed(null)}
-                className="px-3 py-1.5 text-xs font-medium text-slate-600 border border-slate-200 rounded hover:bg-slate-50 cursor-pointer"
+                className="px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
               >
                 ปิดรายละเอียด
               </button>
@@ -466,44 +478,54 @@ export function WardCapacityView({
             {inspectedBed.occupied ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-4 text-sm">
                 <div>
-                  <div className="text-xs text-slate-500">รหัสผู้ป่วยสมมติและแพทย์ผู้ดูแล (Zero PII)</div>
-                  <div className="font-mono-tabular font-semibold text-slate-900 mt-1 flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4 text-teal-700" />
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    รหัสผู้ป่วยสมมติและแพทย์ผู้ดูแล (Zero PII)
+                  </div>
+                  <div className="font-mono-tabular font-semibold text-slate-900 dark:text-slate-100 mt-1 flex items-center gap-1.5">
+                    <ShieldCheck className="w-4 h-4 text-teal-700 dark:text-teal-400" />
                     {inspectedBed.anonymousPatientToken}
                   </div>
-                  <div className="text-xs text-slate-500 mt-0.5 font-mono-tabular">
+                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono-tabular">
                     แอดมิท {inspectedBed.anonymousAdmissionToken} · แพทย์ {inspectedBed.anonymousDoctorToken} (
                     {inspectedBed.doctorSpecialty})
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-slate-500">ระยะเวลานอนพักรักษาตัว (LOS)</div>
-                  <div className="font-mono-tabular font-semibold text-slate-900 mt-1 flex items-center gap-1.5">
-                    <Clock className="w-4 h-4 text-slate-500" />
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    ระยะเวลานอนพักรักษาตัว (LOS)
+                  </div>
+                  <div className="font-mono-tabular font-semibold text-slate-900 dark:text-slate-100 mt-1 flex items-center gap-1.5">
+                    <Clock className="w-4 h-4 text-slate-500 dark:text-slate-400" />
                     {inspectedBed.losDays} วัน ({inspectedBed.admittedHoursAgo} ชม.)
                   </div>
-                  <div className="text-xs text-slate-500 mt-0.5">
+                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                     {inspectedBed.expectedDischargeToday
                       ? 'วางแผนจำหน่ายภายในวันนี้'
                       : 'อยู่ระหว่างการรักษาต่อเนื่อง'}
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-slate-500">ระดับความรุนแรงและภาระงาน</div>
-                  <div className="font-medium text-slate-900 mt-1">{inspectedBed.acuityLabel}</div>
-                  <div className="text-xs text-slate-500 mt-0.5 truncate">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    ระดับความรุนแรงและภาระงาน
+                  </div>
+                  <div className="font-medium text-slate-900 dark:text-slate-100 mt-1">
+                    {inspectedBed.acuityLabel}
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
                     {inspectedBed.diagnosticGroup}
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-slate-500">ประวัติการรับเข้าซ้ำ (AN/HN)</div>
-                  <div className="font-medium text-slate-900 mt-1 flex items-center gap-1.5">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    ประวัติการรับเข้าซ้ำ (AN/HN)
+                  </div>
+                  <div className="font-medium text-slate-900 dark:text-slate-100 mt-1 flex items-center gap-1.5">
                     {inspectedBed.isReadmission28d && (
-                      <AlertTriangle className="w-4 h-4 text-amber-600" />
+                      <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                     )}
                     แอดมิทครั้งที่ {inspectedBed.patientAdmissionSequence} ในรอบ 30 วัน
                   </div>
-                  <div className="text-xs text-slate-500 mt-0.5">
+                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                     {inspectedBed.isReadmission28d
                       ? 'เข้าเกณฑ์ติดตามผู้ป่วยรับซ้ำ ≤28 วัน'
                       : 'การเข้ารับบริการครั้งแรกในรอบเดือน'}
@@ -513,12 +535,12 @@ export function WardCapacityView({
             ) : inspectedBed.housekeepingStatus !== 'ready' && inspectedBed.turnoverTaskId ? (
               <div className="pt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div className="space-y-1">
-                  <div className="text-sm font-medium text-slate-900">
+                  <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
                     {inspectedBed.housekeepingStatus === 'awaiting_clean'
                       ? 'เตียงอยู่ระหว่างรอทีมแม่บ้านเข้าทำความสะอาด'
                       : 'ทีมแม่บ้านกำลังทำความสะอาดและฆ่าเชื้อเตียง'}
                   </div>
-                  <p className="text-xs text-slate-500 font-mono-tabular">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 font-mono-tabular">
                     ระยะเวลาหมุนเวียนเตียงปัจจุบัน: {inspectedBed.turnoverElapsedMinutes ?? 1} นาที
                   </p>
                 </div>
@@ -527,7 +549,7 @@ export function WardCapacityView({
                     type="button"
                     disabled={busyAction !== null}
                     onClick={() => onHousekeepingAction(inspectedBed.turnoverTaskId!, 'renotify')}
-                    className="px-3 py-1.5 text-xs font-medium rounded border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 cursor-pointer"
+                    className="px-3 py-1.5 text-xs font-medium rounded border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 cursor-pointer"
                   >
                     แจ้งเตือนแม่บ้านซ้ำ
                   </button>
@@ -538,14 +560,14 @@ export function WardCapacityView({
                       onHousekeepingAction(inspectedBed.turnoverTaskId!, 'complete_clean');
                       setInspectedBed(null);
                     }}
-                    className="px-3 py-1.5 text-xs font-medium rounded bg-teal-800 text-white hover:bg-teal-900 cursor-pointer"
+                    className="px-3 py-1.5 text-xs font-medium rounded bg-teal-800 dark:bg-teal-700 text-white hover:bg-teal-900 dark:hover:bg-teal-600 cursor-pointer"
                   >
                     ยืนยันทำความสะอาดเสร็จพร้อมใช้งาน
                   </button>
                 </div>
               </div>
             ) : (
-              <p className="pt-4 text-sm text-slate-600">
+              <p className="pt-4 text-sm text-slate-600 dark:text-slate-400">
                 เตียง {inspectedBed.bedCode} อยู่ในสถานะพร้อมใช้งาน สามารถรับผู้ป่วยเข้าใหม่จากแผนกฉุกเฉินหรือผู้ป่วยนอกได้ทันที
               </p>
             )}
@@ -556,19 +578,19 @@ export function WardCapacityView({
       {/* Print-Ready A4 Ward Capacity & Bed Matrix Report Preview Modal */}
       {showReportPreview && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/50 overflow-y-auto p-4 sm:p-8 print:static print:inset-auto print:bg-white print:p-0 print:overflow-visible"
+          className="fixed inset-0 z-50 bg-slate-900/60 dark:bg-slate-950/80 overflow-y-auto p-4 sm:p-8 print:static print:inset-auto print:bg-white print:p-0 print:overflow-visible"
           role="dialog"
           aria-modal="true"
           aria-label="ตัวอย่างรายงานความหนาแน่นเตียงและผังเตียง"
         >
-          <div className="max-w-6xl mx-auto bg-white border border-slate-200 rounded-lg overflow-hidden shadow-lg print:border-0 print:shadow-none print:max-w-none">
+          <div className="max-w-6xl mx-auto bg-white text-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden shadow-lg print:border-0 print:shadow-none print:max-w-none">
             {/* Modal Toolbar (Hidden when printing) */}
-            <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 print:hidden">
+            <div className="px-6 py-4 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 print:hidden">
               <div>
-                <h2 className="text-sm font-semibold text-slate-900">
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                   ตัวอย่างรายงานความหนาแน่นเตียงและผังเตียง (Ward Capacity &amp; Bed Matrix)
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   เอกสารพร้อมส่งออกเป็นไฟล์ PDF ขนาด A4 แนวนอน หรือสั่งพิมพ์โดยไม่มีข้อมูลระบุตัวตนผู้ป่วย (Zero PII)
                 </p>
               </div>
@@ -577,7 +599,7 @@ export function WardCapacityView({
                   type="button"
                   disabled={exportingPdf}
                   onClick={handleExportPdf}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md bg-teal-800 text-white hover:bg-teal-900 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md bg-teal-800 dark:bg-teal-700 text-white hover:bg-teal-900 dark:hover:bg-teal-600 disabled:opacity-50 whitespace-nowrap cursor-pointer"
                 >
                   <FileDown className="w-3.5 h-3.5" />
                   {exportingPdf ? 'กำลังสร้าง PDF...' : 'ดาวน์โหลดไฟล์ PDF'}
@@ -585,7 +607,7 @@ export function WardCapacityView({
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   สั่งพิมพ์ (Print)
@@ -593,7 +615,7 @@ export function WardCapacityView({
                 <button
                   type="button"
                   onClick={() => setShowReportPreview(false)}
-                  className="p-2 text-slate-500 hover:text-slate-900 rounded cursor-pointer"
+                  className="p-2 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded cursor-pointer"
                   aria-label="ปิดหน้าต่างตัวอย่างรายงาน"
                 >
                   <X className="w-4 h-4" />

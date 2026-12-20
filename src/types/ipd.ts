@@ -6,6 +6,20 @@ export type AcuityLevel = 1 | 2 | 3 | 4;
 
 export type HousekeepingStatus = 'awaiting_clean' | 'cleaning' | 'ready';
 
+export type ErPriorityLevel = 'resuscitation' | 'emergent' | 'urgent';
+
+export type ErRequestStatus = 'waiting_bed' | 'bed_assigned' | 'admitted' | 'referred_out';
+
+export type ReferralStatus = 'coordinating' | 'in_transit' | 'completed';
+
+export type EscalationTriggerType =
+  | 'ward_capacity_critical'
+  | 'ward_capacity_warning'
+  | 'housekeeping_sla_breach'
+  | 'er_bed_wait_sla_breach'
+  | 'manual_escalation'
+  | 'webhook_test';
+
 export interface ThresholdSettings {
   warningOccupancyPct: number;
   criticalOccupancyPct: number;
@@ -142,6 +156,61 @@ export interface BedTurnoverTask {
   notificationCount: number;
 }
 
+export interface ErBedRequest {
+  id: string;
+  anonymousPatientToken: string;
+  anonymousDoctorToken: string;
+  triageLevel: ErPriorityLevel;
+  triageLabel: string;
+  targetWardCode: string;
+  targetWardShortName: string;
+  acuityLevel: AcuityLevel;
+  diagnosticGroup: string;
+  requestedAt: string;
+  waitingMinutes: number;
+  slaTargetMinutes: number;
+  isSlaBreached: boolean;
+  status: ErRequestStatus;
+  assignedBedCode: string | null;
+  referralDestination: string | null;
+  referralReason: string | null;
+  updatedAt: string;
+}
+
+export interface HospitalReferralRecord {
+  id: string;
+  erRequestId: string | null;
+  anonymousPatientToken: string;
+  fromUnit: string;
+  destinationHospital: string;
+  reason: string;
+  status: ReferralStatus;
+  createdAt: string;
+  elapsedMinutes: number;
+}
+
+export interface EscalationLogEntry {
+  id: string;
+  timestamp: string;
+  triggerType: EscalationTriggerType;
+  severity: 'warning' | 'critical' | 'info';
+  title: string;
+  detail: string;
+  channel: 'webhook_https' | 'in_app_escalation';
+  deliveryStatus: 'delivered' | 'logged_in_app' | 'failed';
+  httpStatus: number | null;
+}
+
+export interface WebhookConfigSummary {
+  configured: boolean;
+  source: 'env' | 'admin_config' | 'none';
+  maskedDestination: string | null;
+  hasSigningSecret: boolean;
+  totalDelivered: number;
+  totalFailed: number;
+  lastTriggeredAt: string | null;
+}
+
 export interface PdpaMappingAuditSample {
   sourceTable: string;
   anonymizationRule: string;
@@ -164,12 +233,43 @@ export interface HosxpConnectionStatus {
   queryLatencyMs: number;
 }
 
+export interface HosxpConnectionAdminConfig {
+  mode: 'live_mysql' | 'hosxp_simulator';
+  source: 'env' | 'admin_config' | 'none';
+  host: string;
+  port: number;
+  database: string;
+  user: string;
+  hasPassword: boolean;
+  sslEnabled: boolean;
+  syncIntervalSeconds: number;
+  queryTimeoutMs: number;
+  lastTestStatus: 'untested' | 'connected' | 'failed';
+  lastTestedAt: string | null;
+  lastTestMessage: string | null;
+  lastTestLatencyMs: number | null;
+}
+
+export interface SystemOperationsSettings {
+  hospitalName: string;
+  hospitalCode: string;
+  standardCleanSlaMinutes: number;
+  isolationCleanSlaMinutes: number;
+  erResuscitationSlaMinutes: number;
+  erEmergentSlaMinutes: number;
+  erUrgentSlaMinutes: number;
+  defaultTimeWindow: TimeWindow;
+  enableAutoWebhookEscalation: boolean;
+}
+
 export interface IpdDashboardSnapshot {
   hospitalName: string;
+  hospitalCode: string;
   timeWindow: TimeWindow;
   selectedDoctorToken: string;
   generatedAt: string;
   settings: ThresholdSettings;
+  systemSettings: SystemOperationsSettings;
   hosxpStatus: HosxpConnectionStatus;
   summary: {
     totalStandardBeds: number;
@@ -201,15 +301,24 @@ export interface IpdDashboardSnapshot {
     overdueCleanCount: number;
     avgTurnoverTatMinutes: number;
     slaCompliancePct: number;
+    erWaitingCount: number;
+    erSlaBreachedCount: number;
+    activeReferralsCount: number;
+    avgErWaitMinutes: number;
   };
   wards: WardSummary[];
   attendingPhysicians: AttendingPhysicianSummary[];
   trend14d: DailyTrendPoint[];
   hourlyFlow: HourlyFlowPoint[];
+  hourlyFlowByWard: Record<string, HourlyFlowPoint[]>;
   losDistribution: LosDistributionBucket[];
   turnoverTasks: BedTurnoverTask[];
+  erBedQueue: ErBedRequest[];
+  referrals: HospitalReferralRecord[];
   activeAlerts: BedAlertEvent[];
   alertHistory: BedAlertEvent[];
+  escalationLogs: EscalationLogEntry[];
+  webhookStatus: WebhookConfigSummary;
   pdpaAuditSamples: PdpaMappingAuditSample[];
 }
 
@@ -251,8 +360,11 @@ export interface AdminAuthStatus {
 
 export interface AdminOverviewData {
   authStatus: AdminAuthStatus;
+  hosxpConfig: HosxpConnectionAdminConfig;
+  systemSettings: SystemOperationsSettings;
   wardConfigs: WardAdminConfig[];
   settings: ThresholdSettings;
+  webhookStatus: WebhookConfigSummary;
   backups: BackupRecordMeta[];
   auditLogs: AdminAuditEntry[];
 }

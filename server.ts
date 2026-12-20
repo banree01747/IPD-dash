@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { adminService } from './server/adminService.ts';
 import { hosxpGateway } from './server/hosxpGateway.ts';
+import { webhookService } from './server/webhookService.ts';
 import type { TimeWindow } from './src/types/ipd.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -190,6 +191,71 @@ async function startServer() {
     }
   });
 
+  app.post('/api/ipd/er-queue/create', async (req, res) => {
+    try {
+      const snapshot = await hosxpGateway.createErRequest({
+        triageLevel: req.body?.triageLevel,
+        targetWardCode: typeof req.body?.targetWardCode === 'string' ? req.body.targetWardCode.trim() : undefined,
+        acuityLevel: req.body?.acuityLevel,
+        diagnosticGroup:
+          typeof req.body?.diagnosticGroup === 'string' ? req.body.diagnosticGroup : undefined,
+      });
+      res.json(snapshot);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'ไม่สามารถเพิ่มคิวขอเตียงจาก ER ได้';
+      res.status(400).json({ error: message });
+    }
+  });
+
+  app.post('/api/ipd/er-queue/action', async (req, res) => {
+    try {
+      const requestId = typeof req.body?.requestId === 'string' ? req.body.requestId.trim() : '';
+      const action = req.body?.action;
+      if (!requestId || (action !== 'assign_bed' && action !== 'refer_out')) {
+        res.status(400).json({ error: 'คำสั่งจัดการคิว ER ไม่ถูกต้อง' });
+        return;
+      }
+      const snapshot = await hosxpGateway.handleErRequestAction(requestId, {
+        action,
+        wardCode: typeof req.body?.wardCode === 'string' ? req.body.wardCode.trim() : undefined,
+        destinationHospital:
+          typeof req.body?.destinationHospital === 'string' ? req.body.destinationHospital : undefined,
+        reason: typeof req.body?.reason === 'string' ? req.body.reason : undefined,
+      });
+      res.json(snapshot);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'ไม่สามารถดำเนินการคิว ER ได้';
+      res.status(400).json({ error: message });
+    }
+  });
+
+  app.post('/api/ipd/referrals/action', async (req, res) => {
+    try {
+      const referralId = typeof req.body?.referralId === 'string' ? req.body.referralId.trim() : '';
+      const status = req.body?.status;
+      if (!referralId || (status !== 'in_transit' && status !== 'completed')) {
+        res.status(400).json({ error: 'คำสั่งอัปเดตสถานะส่งต่อไม่ถูกต้อง' });
+        return;
+      }
+      const snapshot = await hosxpGateway.handleReferralAction(referralId, status);
+      res.json(snapshot);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'ไม่สามารถอัปเดตสถานะส่งต่อได้';
+      res.status(400).json({ error: message });
+    }
+  });
+
+  app.post('/api/ipd/alerts/escalate', async (req, res) => {
+    try {
+      const note = typeof req.body?.note === 'string' ? req.body.note : undefined;
+      const snapshot = await hosxpGateway.triggerManualEscalation(note);
+      res.json(snapshot);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'ไม่สามารถส่งแจ้งเตือนยกระดับได้';
+      res.status(400).json({ error: message });
+    }
+  });
+
   app.post('/api/ipd/reset', async (_req, res) => {
     try {
       const snapshot = await hosxpGateway.resetDemoScenario();
@@ -317,11 +383,170 @@ async function startServer() {
     const token = extractBearerToken(req);
     res.json({
       authStatus: adminService.getAuthStatus(token),
+      hosxpConfig: hosxpGateway.getHosxpAdminConfig(),
+      systemSettings: hosxpGateway.getSystemSettings(),
       wardConfigs: hosxpGateway.getWardConfigs(),
       settings: hosxpGateway.getSettings(),
+      webhookStatus: webhookService.getSummary(),
       backups: adminService.listBackups(),
       auditLogs: adminService.getAuditLogs(),
     });
+  });
+
+  app.post('/api/admin/hosxp/config', requireAdminAuth, async (req, res) => {
+    try {
+      const hosxpConfig = await hosxpGateway.updateHosxpConfig({
+        mode: req.body?.mode,
+        host: typeof req.body?.host === 'string' ? req.body.host : '',
+        port: Number(req.body?.port),
+        database: typeof req.body?.database === 'string' ? req.body.database : 'hos',
+        user: typeof req.body?.user === 'string' ? req.body.user : '',
+        password: typeof req.body?.password === 'string' ? req.body.password : undefined,
+        clearPassword: Boolean(req.body?.clearPassword),
+        sslEnabled: Boolean(req.body?.sslEnabled),
+        syncIntervalSeconds: Number(req.body?.syncIntervalSeconds),
+        queryTimeoutMs: Number(req.body?.queryTimeoutMs),
+      });
+      adminService.recordAction(
+        'Hospital Admin',
+        'HOSXP_CONFIG_UPDATE',
+        `ตั้งค่าเชื่อมต่อ HOSxP โหมด ${hosxpConfig.mode} (${hosxpConfig.host || 'Simulator'}:${hosxpConfig.port}/${hosxpConfig.database}, ซิงค์ทุก ${hosxpConfig.syncIntervalSeconds} วินาที)`
+      );
+      const snapshot = await hosxpGateway.getSnapshot('realtime');
+      res.json({
+        hosxpConfig,
+        auditLogs: adminService.getAuditLogs(),
+        snapshot,
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'ไม่สามารถบันทึกการตั้งค่าการเชื่อมต่อ HOSxP ได้';
+      res.status(400).json({ error: message });
+    }
+  });
+
+  app.post('/api/admin/hosxp/test', requireAdminAuth, async (req, res) => {
+    try {
+      const hosxpConfig = await hosxpGateway.testHosxpConnection({
+        host: typeof req.body?.host === 'string' ? req.body.host : undefined,
+        port: req.body?.port !== undefined ? Number(req.body.port) : undefined,
+        database: typeof req.body?.database === 'string' ? req.body.database : undefined,
+        user: typeof req.body?.user === 'string' ? req.body.user : undefined,
+        password: typeof req.body?.password === 'string' ? req.body.password : undefined,
+        sslEnabled:
+          typeof req.body?.sslEnabled === 'boolean' ? req.body.sslEnabled : undefined,
+        queryTimeoutMs:
+          req.body?.queryTimeoutMs !== undefined ? Number(req.body.queryTimeoutMs) : undefined,
+      });
+      adminService.recordAction(
+        'Hospital Admin',
+        'HOSXP_CONNECTION_TEST',
+        `ทดสอบเชื่อมต่อ HOSxP: ${hosxpConfig.lastTestStatus} (${hosxpConfig.lastTestMessage ?? ''})`
+      );
+      const snapshot = await hosxpGateway.getSnapshot('realtime');
+      res.json({
+        hosxpConfig,
+        auditLogs: adminService.getAuditLogs(),
+        snapshot,
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'ไม่สามารถทดสอบการเชื่อมต่อ HOSxP ได้';
+      res.status(400).json({ error: message });
+    }
+  });
+
+  app.post('/api/admin/settings', requireAdminAuth, async (req, res) => {
+    try {
+      const updated = await hosxpGateway.updateSystemAndThresholdSettings({
+        hospitalName: req.body?.hospitalName,
+        hospitalCode: req.body?.hospitalCode,
+        standardCleanSlaMinutes: req.body?.standardCleanSlaMinutes,
+        isolationCleanSlaMinutes: req.body?.isolationCleanSlaMinutes,
+        erResuscitationSlaMinutes: req.body?.erResuscitationSlaMinutes,
+        erEmergentSlaMinutes: req.body?.erEmergentSlaMinutes,
+        erUrgentSlaMinutes: req.body?.erUrgentSlaMinutes,
+        defaultTimeWindow: req.body?.defaultTimeWindow,
+        enableAutoWebhookEscalation: req.body?.enableAutoWebhookEscalation,
+        warningOccupancyPct: req.body?.warningOccupancyPct,
+        criticalOccupancyPct: req.body?.criticalOccupancyPct,
+        longStayThresholdDays: req.body?.longStayThresholdDays,
+        maxWorkloadPct: req.body?.maxWorkloadPct,
+      });
+      adminService.recordAction(
+        'Hospital Admin',
+        'SYSTEM_SETTINGS_UPDATE',
+        `บันทึกการตั้งค่าระบบ (${updated.systemSettings.hospitalName}, เกณฑ์เตียง ${updated.settings.warningOccupancyPct}%/${updated.settings.criticalOccupancyPct}%, SLA แม่บ้าน ${updated.systemSettings.standardCleanSlaMinutes}/${updated.systemSettings.isolationCleanSlaMinutes} น.)`
+      );
+      const snapshot = await hosxpGateway.getSnapshot('realtime');
+      res.json({
+        systemSettings: updated.systemSettings,
+        settings: updated.settings,
+        auditLogs: adminService.getAuditLogs(),
+        snapshot,
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'ไม่สามารถบันทึกการตั้งค่าระบบได้';
+      res.status(400).json({ error: message });
+    }
+  });
+
+  app.post('/api/admin/webhook', requireAdminAuth, async (req, res) => {
+    try {
+      const url = typeof req.body?.url === 'string' ? req.body.url : '';
+      const signingSecret =
+        typeof req.body?.signingSecret === 'string' ? req.body.signingSecret : undefined;
+      const webhookStatus = await webhookService.updateAdminWebhookConfig(url, signingSecret);
+      adminService.recordAction(
+        'Hospital Admin',
+        'WEBHOOK_CONFIG_UPDATE',
+        url.trim()
+          ? `ตั้งค่า Webhook ปลายทาง (${webhookStatus.maskedDestination ?? 'HTTPS'})`
+          : 'ล้างการตั้งค่า Webhook จากผู้ดูแลระบบ'
+      );
+      await hosxpGateway.broadcastUpdate();
+      const snapshot = await hosxpGateway.getSnapshot('realtime');
+      res.json({
+        webhookStatus,
+        auditLogs: adminService.getAuditLogs(),
+        snapshot,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'ไม่สามารถบันทึกการตั้งค่า Webhook ได้';
+      res.status(400).json({ error: message });
+    }
+  });
+
+  app.post('/api/admin/webhook/test', requireAdminAuth, async (_req, res) => {
+    try {
+      const entry = await webhookService.triggerEscalation({
+        triggerType: 'webhook_test',
+        severity: 'info',
+        title: 'ทดสอบเชื่อมต่อ HTTPS Webhook (ร.พ.ดอนพุด Zero-PII)',
+        detail: 'ข้อความทดสอบจากศูนย์ผู้ดูแลระบบ ไม่มีการส่งข้อมูลส่วนบุคคลผู้ป่วย',
+        metadata: {
+          hospitalCode: 'DONPHUT-IPD',
+          zeroPii: true,
+        },
+      });
+      adminService.recordAction(
+        'Hospital Admin',
+        'WEBHOOK_TEST',
+        `ทดสอบส่ง Webhook สถานะ: ${entry?.deliveryStatus ?? 'logged'}`
+      );
+      await hosxpGateway.broadcastUpdate();
+      const snapshot = await hosxpGateway.getSnapshot('realtime');
+      res.json({
+        entry,
+        webhookStatus: webhookService.getSummary(),
+        auditLogs: adminService.getAuditLogs(),
+        snapshot,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'ทดสอบ Webhook ไม่สำเร็จ';
+      res.status(400).json({ error: message });
+    }
   });
 
   app.post('/api/admin/wards/update', requireAdminAuth, async (req, res) => {

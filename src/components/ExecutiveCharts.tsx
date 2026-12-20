@@ -12,7 +12,7 @@ export function OccupancyTrendChart({ data, warningPct, criticalPct }: TrendChar
 
   if (data.length === 0) {
     return (
-      <div className="h-64 flex items-center justify-center text-sm text-slate-500">
+      <div className="h-64 flex items-center justify-center text-sm text-slate-500 dark:text-slate-400">
         ยังไม่มีข้อมูลแนวโน้มย้อนหลัง
       </div>
     );
@@ -49,10 +49,10 @@ export function OccupancyTrendChart({ data, warningPct, criticalPct }: TrendChar
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
         <div className="flex items-center gap-4">
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-3 h-0.5 bg-teal-800 inline-block" />
+            <span className="w-3 h-0.5 bg-teal-800 dark:bg-teal-400 inline-block" />
             อัตราครองเตียง (%)
           </span>
           <span className="inline-flex items-center gap-1.5">
@@ -65,7 +65,7 @@ export function OccupancyTrendChart({ data, warningPct, criticalPct }: TrendChar
           </span>
         </div>
         {activePoint && (
-          <div className="font-mono-tabular text-xs text-slate-700 bg-slate-50 border border-slate-200 px-2.5 py-1 rounded">
+          <div className="font-mono-tabular text-xs text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2.5 py-1 rounded">
             {activePoint.dateLabel} · BOR {activePoint.occupancyPct}% ({activePoint.occupiedBeds} เตียง) · รับเข้า{' '}
             {activePoint.admissionsCount} · จำหน่าย {activePoint.dischargesCount} · ALOS {activePoint.alosDays} วัน
           </div>
@@ -96,14 +96,14 @@ export function OccupancyTrendChart({ data, warningPct, criticalPct }: TrendChar
                   y1={y}
                   x2={width - padRight}
                   y2={y}
-                  stroke="#e2e8f0"
+                  className="stroke-slate-200 dark:stroke-slate-800"
                   strokeWidth="1"
                 />
                 <text
                   x={padLeft - 8}
                   y={y + 4}
                   textAnchor="end"
-                  className="fill-slate-400 text-[10px] font-mono-tabular"
+                  className="fill-slate-400 dark:fill-slate-500 text-[10px] font-mono-tabular"
                 >
                   {tick}%
                 </text>
@@ -132,7 +132,7 @@ export function OccupancyTrendChart({ data, warningPct, criticalPct }: TrendChar
           />
 
           <path d={areaPath} fill="url(#borAreaGrad)" />
-          <path d={linePath} fill="none" stroke="#115e59" strokeWidth="2.25" strokeLinejoin="round" />
+          <path d={linePath} fill="none" className="stroke-teal-800 dark:stroke-teal-400" strokeWidth="2.25" strokeLinejoin="round" />
 
           {data.map((pt, i) => {
             const x = getX(i);
@@ -143,7 +143,7 @@ export function OccupancyTrendChart({ data, warningPct, criticalPct }: TrendChar
                 ? '#dc2626'
                 : pt.occupancyPct >= warningPct
                 ? '#d97706'
-                : '#115e59';
+                : '#14b8a6';
 
             return (
               <g key={pt.isoDate}>
@@ -152,7 +152,7 @@ export function OccupancyTrendChart({ data, warningPct, criticalPct }: TrendChar
                     x={x}
                     y={height - 10}
                     textAnchor="middle"
-                    className="fill-slate-500 text-[10px]"
+                    className="fill-slate-500 dark:fill-slate-400 text-[10px]"
                   >
                     {i === data.length - 1 ? 'วันนี้' : pt.dateLabel}
                   </text>
@@ -163,7 +163,7 @@ export function OccupancyTrendChart({ data, warningPct, criticalPct }: TrendChar
                   cy={y}
                   r={isActive ? 5 : 3.2}
                   fill={pointColor}
-                  stroke="#ffffff"
+                  className="stroke-white dark:stroke-slate-900"
                   strokeWidth="1.5"
                 />
 
@@ -212,7 +212,7 @@ export function HourlyAdmissionDischargeChart({
 
   if (data.length === 0) {
     return (
-      <div className="h-64 flex items-center justify-center text-sm text-slate-500">
+      <div className="h-64 flex items-center justify-center text-sm text-slate-500 dark:text-slate-400">
         ยังไม่มีข้อมูลช่วงเวลารับเข้า-จำหน่าย
       </div>
     );
@@ -267,23 +267,23 @@ export function HourlyAdmissionDischargeChart({
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-xs bg-teal-700 inline-block shrink-0" />
-            <span className="text-slate-600">รับเข้าหนาแน่นที่สุด:</span>
-            <span className="font-mono-tabular font-semibold text-slate-900">
+            <span className="text-slate-600 dark:text-slate-400">รับเข้าหนาแน่นที่สุด:</span>
+            <span className="font-mono-tabular font-semibold text-slate-900 dark:text-slate-100">
               {peakAdmissionHourLabel} ({peakAdmissionCount} ราย)
             </span>
-            <span className="text-slate-500">· {peakAdmissionShift}</span>
+            <span className="text-slate-500 dark:text-slate-400">· {peakAdmissionShift}</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-xs bg-amber-600 inline-block shrink-0" />
-            <span className="text-slate-600">จำหน่ายหนาแน่นที่สุด:</span>
-            <span className="font-mono-tabular font-semibold text-slate-900">
+            <span className="text-slate-600 dark:text-slate-400">จำหน่ายหนาแน่นที่สุด:</span>
+            <span className="font-mono-tabular font-semibold text-slate-900 dark:text-slate-100">
               {peakDischargeHourLabel} ({peakDischargeCount} ราย)
             </span>
-            <span className="text-slate-500">· {peakDischargeShift}</span>
+            <span className="text-slate-500 dark:text-slate-400">· {peakDischargeShift}</span>
           </div>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md self-start lg:self-auto">
+        <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-md self-start lg:self-auto">
           {(
             [
               { id: 'both', label: 'เปรียบเทียบรับเข้า–จำหน่าย' },
@@ -297,8 +297,8 @@ export function HourlyAdmissionDischargeChart({
               onClick={() => setDisplayMode(tab.id)}
               className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 displayMode === tab.id
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               {tab.label}
@@ -309,28 +309,28 @@ export function HourlyAdmissionDischargeChart({
 
       {/* Inspected Hour Readout */}
       {inspectedPoint && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-slate-50 border border-slate-200 rounded px-3 py-2">
-          <div className="flex flex-wrap items-center gap-2 text-slate-700">
-            <span className="font-mono-tabular font-semibold text-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded px-3 py-2">
+          <div className="flex flex-wrap items-center gap-2 text-slate-700 dark:text-slate-300">
+            <span className="font-mono-tabular font-semibold text-slate-900 dark:text-slate-100">
               ช่วงเวลา {inspectedPoint.hourLabel}–{String(inspectedPoint.hour).padStart(2, '0')}:59
             </span>
             <span aria-hidden="true">·</span>
             <span>{inspectedPoint.shiftName}</span>
           </div>
           <div className="flex flex-wrap items-center gap-4 font-mono-tabular">
-            <span className="text-teal-800 font-semibold">
+            <span className="text-teal-800 dark:text-teal-400 font-semibold">
               รับเข้า {inspectedPoint.admissionsCount} ราย
             </span>
-            <span className="text-amber-700 font-semibold">
+            <span className="text-amber-700 dark:text-amber-400 font-semibold">
               จำหน่าย {inspectedPoint.dischargesCount} ราย
             </span>
             <span
               className={`font-semibold ${
                 inspectedPoint.netFlow > 0
-                  ? 'text-red-700'
+                  ? 'text-red-700 dark:text-red-400'
                   : inspectedPoint.netFlow < 0
-                  ? 'text-emerald-700'
-                  : 'text-slate-600'
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : 'text-slate-600 dark:text-slate-400'
               }`}
             >
               สุทธิ {inspectedPoint.netFlow > 0 ? `+${inspectedPoint.netFlow}` : inspectedPoint.netFlow} เตียง
@@ -353,21 +353,21 @@ export function HourlyAdmissionDischargeChart({
             y={padTop}
             width={groupW * 8}
             height={plotH}
-            fill="#f8fafc"
+            className="fill-slate-50 dark:fill-slate-800/40"
           />
           <rect
             x={padLeft + groupW * 8}
             y={padTop}
             width={groupW * 8}
             height={plotH}
-            fill="#ffffff"
+            className="fill-white dark:fill-slate-900"
           />
           <rect
             x={padLeft + groupW * 16}
             y={padTop}
             width={groupW * 8}
             height={plotH}
-            fill="#f8fafc"
+            className="fill-slate-50 dark:fill-slate-800/40"
           />
 
           {/* Shift Divider Lines & Header Labels */}
@@ -376,7 +376,7 @@ export function HourlyAdmissionDischargeChart({
             y1={padTop - 14}
             x2={padLeft + groupW * 8}
             y2={padTop + plotH}
-            stroke="#cbd5e1"
+            className="stroke-slate-300 dark:stroke-slate-700"
             strokeDasharray="3 3"
           />
           <line
@@ -384,7 +384,7 @@ export function HourlyAdmissionDischargeChart({
             y1={padTop - 14}
             x2={padLeft + groupW * 16}
             y2={padTop + plotH}
-            stroke="#cbd5e1"
+            className="stroke-slate-300 dark:stroke-slate-700"
             strokeDasharray="3 3"
           />
 
@@ -392,7 +392,7 @@ export function HourlyAdmissionDischargeChart({
             x={padLeft + groupW * 4}
             y={14}
             textAnchor="middle"
-            className="fill-slate-500 text-[10px] font-medium"
+            className="fill-slate-500 dark:fill-slate-400 text-[10px] font-medium"
           >
             เวรดึก (00:00–07:59)
           </text>
@@ -400,7 +400,7 @@ export function HourlyAdmissionDischargeChart({
             x={padLeft + groupW * 12}
             y={14}
             textAnchor="middle"
-            className="fill-slate-700 text-[10px] font-semibold"
+            className="fill-slate-700 dark:fill-slate-200 text-[10px] font-semibold"
           >
             เวรเช้า (08:00–15:59)
           </text>
@@ -408,7 +408,7 @@ export function HourlyAdmissionDischargeChart({
             x={padLeft + groupW * 20}
             y={14}
             textAnchor="middle"
-            className="fill-slate-500 text-[10px] font-medium"
+            className="fill-slate-500 dark:fill-slate-400 text-[10px] font-medium"
           >
             เวรบ่าย (16:00–23:59)
           </text>
@@ -423,14 +423,14 @@ export function HourlyAdmissionDischargeChart({
                   y1={y}
                   x2={width - padRight}
                   y2={y}
-                  stroke="#e2e8f0"
+                  className="stroke-slate-200 dark:stroke-slate-800"
                   strokeWidth="1"
                 />
                 <text
                   x={padLeft - 6}
                   y={y + 3.5}
                   textAnchor="end"
-                  className="fill-slate-400 text-[10px] font-mono-tabular"
+                  className="fill-slate-400 dark:fill-slate-500 text-[10px] font-mono-tabular"
                 >
                   {tick}
                 </text>
@@ -464,8 +464,7 @@ export function HourlyAdmissionDischargeChart({
                     y={padTop}
                     width={groupW - 2}
                     height={plotH}
-                    fill="#e2e8f0"
-                    fillOpacity="0.45"
+                    className="fill-slate-200/50 dark:fill-slate-700/40"
                     rx="2"
                   />
                 )}
@@ -485,7 +484,7 @@ export function HourlyAdmissionDischargeChart({
                         x={admitX + barW / 2}
                         y={Math.max(padTop + 8, admitY - 4)}
                         textAnchor="middle"
-                        className="fill-teal-800 text-[9px] font-bold font-mono-tabular"
+                        className="fill-teal-800 dark:fill-teal-300 text-[9px] font-bold font-mono-tabular"
                       >
                         {pt.admissionsCount}
                       </text>
@@ -508,7 +507,7 @@ export function HourlyAdmissionDischargeChart({
                         x={dchX + barW / 2}
                         y={Math.max(padTop + 8, dchY - 4)}
                         textAnchor="middle"
-                        className="fill-amber-800 text-[9px] font-bold font-mono-tabular"
+                        className="fill-amber-800 dark:fill-amber-300 text-[9px] font-bold font-mono-tabular"
                       >
                         {pt.dischargesCount}
                       </text>
@@ -522,7 +521,9 @@ export function HourlyAdmissionDischargeChart({
                     y={height - 10}
                     textAnchor="middle"
                     className={`text-[10px] font-mono-tabular ${
-                      isHovered ? 'fill-slate-900 font-semibold' : 'fill-slate-500'
+                      isHovered
+                        ? 'fill-slate-900 dark:fill-slate-100 font-semibold'
+                        : 'fill-slate-500 dark:fill-slate-400'
                     }`}
                   >
                     {String(pt.hour).padStart(2, '0')}
@@ -563,15 +564,15 @@ export function LosDistributionBars({ buckets }: LosChartProps) {
         return (
           <div key={bucket.rangeKey} className="space-y-1">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-slate-700">{bucket.label}</span>
-              <span className="font-mono-tabular text-slate-600">
+              <span className="font-medium text-slate-700 dark:text-slate-300">{bucket.label}</span>
+              <span className="font-mono-tabular text-slate-600 dark:text-slate-400">
                 {bucket.count} ราย ({bucket.sharePct}%)
               </span>
             </div>
-            <div className="h-2.5 w-full bg-slate-100 rounded-sm overflow-hidden">
+            <div className="h-2.5 w-full bg-slate-100 dark:bg-slate-800 rounded-sm overflow-hidden">
               <div
                 className={`h-full transition-all duration-200 ${
-                  isLongStay ? 'bg-amber-600' : 'bg-teal-800'
+                  isLongStay ? 'bg-amber-600' : 'bg-teal-800 dark:bg-teal-500'
                 }`}
                 style={{ width: `${Math.max(bucket.count > 0 ? 4 : 0, widthPct)}%` }}
               />
