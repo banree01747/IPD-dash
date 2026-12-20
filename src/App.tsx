@@ -1,0 +1,1051 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  BarChart3,
+  BedDouble,
+  BellRing,
+  BookOpen,
+  Database,
+  Download,
+  Menu,
+  Radio,
+  RefreshCw,
+  Shield,
+  ShieldCheck,
+  Sparkles,
+  Stethoscope,
+  X,
+} from 'lucide-react';
+import { AdminAndBackupView } from './components/AdminAndBackupView';
+import { AlertsAndHosxpView } from './components/AlertsAndHosxpView';
+import { BedTurnoverView } from './components/BedTurnoverView';
+import {
+  HourlyAdmissionDischargeChart,
+  LosDistributionBars,
+  OccupancyTrendChart,
+} from './components/ExecutiveCharts';
+import { ImplementationGuideView } from './components/ImplementationGuideView';
+import { LosWorkloadView } from './components/LosWorkloadView';
+import { WardCapacityView } from './components/WardCapacityView';
+import type { IpdDashboardSnapshot, ThresholdSettings, TimeWindow } from './types/ipd';
+
+type NavTab = 'overview' | 'wards' | 'turnover' | 'los' | 'alerts' | 'hosxp' | 'admin' | 'guide';
+
+const NAV_ITEMS: Array<{
+  id: NavTab;
+  label: string;
+  sublabel: string;
+  icon: typeof Activity;
+}> = [
+  { id: 'overview', label: 'ภาพรวมผู้บริหาร', sublabel: 'Executive IPD Summary', icon: Activity },
+  { id: 'wards', label: 'ความหนาแน่นรายวอร์ด', sublabel: 'Ward & Bed Matrix', icon: BedDouble },
+  { id: 'turnover', label: 'ทำความสะอาดและ TAT เตียง', sublabel: 'Bed Turnover & Housekeeping', icon: Sparkles },
+  { id: 'los', label: 'ระยะเวลานอนและภาระงาน', sublabel: 'LOS, AN/HN & Workload', icon: BarChart3 },
+  { id: 'alerts', label: 'ระบบแจ้งเตือนเตียงเต็ม', sublabel: 'Bed Capacity Alerts', icon: BellRing },
+  { id: 'hosxp', label: 'เชื่อมต่อ HOSxP & PDPA', sublabel: 'Zero-PII Gateway', icon: Database },
+  { id: 'admin', label: 'ผู้ดูแลระบบและสำรองข้อมูล', sublabel: 'Admin, Backup & Restore', icon: Shield },
+  { id: 'guide', label: 'คู่มือในการนำไปใช้', sublabel: 'Deployment & SOP Manual', icon: BookOpen },
+];
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [timeWindow, setTimeWindow] = useState<TimeWindow>('realtime');
+  const [selectedDoctorToken, setSelectedDoctorToken] = useState<string>('ALL');
+  const [liveStreamEnabled, setLiveStreamEnabled] = useState<boolean>(true);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+
+  const [snapshot, setSnapshot] = useState<IpdDashboardSnapshot | null>(null);
+  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+
+  const fetchSnapshot = useCallback(
+    async (win: TimeWindow, docToken: string, showSkeleton = false) => {
+      if (showSkeleton) setLoading(true);
+      setError(null);
+      try {
+        const params = new URLSearchParams({
+          window: win,
+          doctorToken: docToken,
+        });
+        const res = await fetch(`/api/ipd/overview?${params.toString()}`);
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.error || 'ไม่สามารถเชื่อมต่อข้อมูล IPD จากเซิร์ฟเวอร์ได้');
+        }
+        const data: IpdDashboardSnapshot = await res.json();
+        setSnapshot(data);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการโหลดข้อมูล');
+      } finally {
+        setLoading(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    fetchSnapshot(timeWindow, selectedDoctorToken, snapshot === null);
+  }, [timeWindow, selectedDoctorToken, fetchSnapshot]);
+
+  // Real-time Server-Sent Events subscription from HOSxP Zero-PII Gateway
+  useEffect(() => {
+    if (!liveStreamEnabled || timeWindow !== 'realtime') return;
+
+    const params = new URLSearchParams({
+      window: 'realtime',
+      doctorToken: selectedDoctorToken,
+    });
+    const es = new EventSource(`/api/ipd/stream?${params.toString()}`);
+    const handleSnapshot = (event: MessageEvent) => {
+      try {
+        const data: IpdDashboardSnapshot = JSON.parse(event.data);
+        setSnapshot(data);
+        setLoading(false);
+        setError(null);
+      } catch {
+        // Ignore malformed frame
+      }
+    };
+    es.addEventListener('snapshot', handleSnapshot as EventListener);
+    return () => {
+      es.removeEventListener('snapshot', handleSnapshot as EventListener);
+      es.close();
+    };
+  }, [liveStreamEnabled, timeWindow, selectedDoctorToken]);
+
+  const handleSimulateAdmit = async (wardCode: string, isReadmission: boolean) => {
+    setBusyAction(`admit-${wardCode}`);
+    setError(null);
+    try {
+      const res = await fetch('/api/ipd/simulate/admit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ wardCode, isReadmission }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'ไม่สามารถรับผู้ป่วยเข้าได้');
+      setSnapshot(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการจำลอง');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSimulateDischarge = async (wardCode: string) => {
+    setBusyAction(`discharge-${wardCode}`);
+    setError(null);
+    try {
+      const res = await fetch('/api/ipd/simulate/discharge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ wardCode }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'ไม่สามารถจำหน่ายผู้ป่วยได้');
+      setSnapshot(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการจำลอง');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleAcknowledgeAlert = async (alertId: string) => {
+    setBusyAction(`ack-${alertId}`);
+    try {
+      const res = await fetch('/api/ipd/alerts/acknowledge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ alertId }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'ไม่สามารถรับทราบการแจ้งเตือนได้');
+      setSnapshot(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'เกิดข้อผิดพลาด');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleUpdateSettings = async (newSettings: ThresholdSettings) => {
+    setBusyAction('settings');
+    setError(null);
+    try {
+      const res = await fetch('/api/ipd/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newSettings),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'ไม่สามารถบันทึกเกณฑ์แจ้งเตือนได้');
+      setSnapshot(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'เกิดข้อผิดพลาด');
+      throw err;
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleResetScenario = async () => {
+    setBusyAction('reset');
+    setError(null);
+    try {
+      const res = await fetch('/api/ipd/reset', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'ไม่สามารถรีเซ็ตข้อมูลได้');
+      setSnapshot(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'เกิดข้อผิดพลาด');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleHousekeepingAction = async (
+    taskId: string,
+    action: 'start_clean' | 'complete_clean' | 'renotify'
+  ) => {
+    setBusyAction(`hk-${taskId}`);
+    setError(null);
+    try {
+      const res = await fetch('/api/ipd/housekeeping/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ taskId, action }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'ไม่สามารถอัปเดตงานทำความสะอาดเตียงได้');
+      setSnapshot(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'เกิดข้อผิดพลาด');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleExportCsv = () => {
+    const params = new URLSearchParams({
+      window: timeWindow,
+      doctorToken: selectedDoctorToken,
+    });
+    window.location.assign(`/api/ipd/export-csv?${params.toString()}`);
+  };
+
+  const selectedPhysician =
+    snapshot?.attendingPhysicians.find((d) => d.anonymousDoctorToken === selectedDoctorToken) ?? null;
+  const unacknowledgedAlerts = snapshot?.activeAlerts.filter((a) => !a.acknowledged) ?? [];
+  const criticalCount = snapshot?.activeAlerts.filter((a) => a.severity === 'critical').length ?? 0;
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex">
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:flex lg:flex-col w-64 shrink-0 bg-white border-r border-slate-200 print:hidden">
+        <div className="h-16 px-5 border-b border-slate-200 flex items-center justify-between">
+          <div className="min-w-0">
+            <div className="text-sm font-bold text-slate-900 truncate">ร.พ.ดอนพุด · IPD Ops</div>
+            <div className="text-xs text-slate-500 truncate">ศูนย์บริหารงานผู้ป่วยใน</div>
+          </div>
+        </div>
+
+        <nav className="flex-1 p-3 space-y-1" aria-label="เมนูหลัก">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-md text-left transition-colors cursor-pointer ${
+                  isActive
+                    ? 'bg-teal-800 text-white'
+                    : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-slate-500'}`} />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium truncate">{item.label}</span>
+                    <span
+                      className={`block text-[11px] truncate ${
+                        isActive ? 'text-teal-100' : 'text-slate-400'
+                      }`}
+                    >
+                      {item.sublabel}
+                    </span>
+                  </span>
+                </span>
+                {item.id === 'alerts' && unacknowledgedAlerts.length > 0 && (
+                  <span
+                    className={`font-mono-tabular text-xs font-semibold shrink-0 ${
+                      isActive ? 'text-white' : 'text-red-700'
+                    }`}
+                  >
+                    {unacknowledgedAlerts.length}
+                  </span>
+                )}
+                {item.id === 'turnover' && (snapshot?.summary.pendingCleanCount ?? 0) > 0 && (
+                  <span
+                    className={`font-mono-tabular text-xs font-semibold shrink-0 ${
+                      isActive
+                        ? 'text-white'
+                        : (snapshot?.summary.overdueCleanCount ?? 0) > 0
+                        ? 'text-red-700'
+                        : 'text-amber-700'
+                    }`}
+                  >
+                    {snapshot?.summary.pendingCleanCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* PDPA Guarantee Footer Box inside Sidebar */}
+        <div className="p-4 border-t border-slate-200 space-y-1.5 text-xs">
+          <div className="flex items-center gap-1.5 font-semibold text-emerald-800">
+            <ShieldCheck className="w-4 h-4 shrink-0" />
+            <span>PDPA-by-Design · Zero PII</span>
+          </div>
+          <p className="text-slate-500 leading-relaxed">
+            รหัส HN และ AN จริงถูกแปลงเป็นรหัสลำดับสมมติฝั่งเซิร์ฟเวอร์ก่อนส่งออกทั้งหมด
+          </p>
+        </div>
+      </aside>
+
+      {/* Mobile Navigation Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-slate-900/40"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="relative z-50 w-72 max-w-full bg-white h-full border-r border-slate-200 flex flex-col">
+            <div className="h-16 px-4 border-b border-slate-200 flex items-center justify-between">
+              <div className="font-bold text-sm text-slate-900">ร.พ.ดอนพุด · IPD Ops</div>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="p-2 text-slate-500 hover:text-slate-900"
+                aria-label="ปิดเมนู"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <nav className="p-3 space-y-1 flex-1">
+              {NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(item.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-md text-left text-sm font-medium ${
+                      isActive ? 'bg-teal-800 text-white' : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </aside>
+        </div>
+      )}
+
+      {/* Main Content Area */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Top Header Bar */}
+        <header className="h-16 bg-white border-b border-slate-200 px-4 lg:px-8 flex items-center justify-between gap-4 print:hidden">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="lg:hidden p-2 -ml-2 text-slate-600 hover:text-slate-900"
+              aria-label="เปิดเมนู"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="min-w-0 flex items-center gap-2 text-sm">
+              <span className="font-semibold text-slate-900 truncate">โรงพยาบาลดอนพุด</span>
+              <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
+                /
+              </span>
+              <span className="text-slate-600 hidden sm:inline truncate">
+                {NAV_ITEMS.find((i) => i.id === activeTab)?.label}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            {/* Time Window Segmented Control */}
+            <div className="hidden md:flex items-center gap-1 p-1 bg-slate-100 rounded-md">
+              {(
+                [
+                  { id: 'realtime', label: 'เรียลไทม์' },
+                  { id: '7d', label: '7 วัน' },
+                  { id: '30d', label: '30 วัน' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setTimeWindow(opt.id)}
+                  className={`px-3 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    timeWindow === opt.id
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setLiveStreamEnabled((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                liveStreamEnabled && timeWindow === 'realtime'
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+              title="เปิด/ปิดการรับข้อมูลสตรีมแบบเรียลไทม์จาก HOSxP"
+            >
+              <Radio className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">
+                {liveStreamEnabled && timeWindow === 'realtime' ? 'ซิงค์สด HOSxP' : 'หยุดซิงค์ชั่วคราว'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-md bg-teal-800 text-white hover:bg-teal-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>ส่งออก CSV</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Main Viewport */}
+        <main className="flex-1 p-4 lg:p-8 max-w-[1440px] w-full mx-auto space-y-6">
+          {/* Error Banner */}
+          {error && (
+            <div className="bg-red-50 border border-red-200 text-red-800 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
+              <span>{error}</span>
+              <button
+                type="button"
+                onClick={() => fetchSnapshot(timeWindow, selectedDoctorToken, false)}
+                className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium bg-white border border-red-200 rounded hover:bg-red-100 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                ลองใหม่
+              </button>
+            </div>
+          )}
+
+          {/* Loading Skeleton */}
+          {loading && !snapshot ? (
+            <div className="space-y-6 animate-pulse">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <div key={n} className="h-28 bg-white border border-slate-200 rounded-lg" />
+                ))}
+              </div>
+              <div className="h-80 bg-white border border-slate-200 rounded-lg" />
+            </div>
+          ) : snapshot ? (
+            <>
+              {/* Real-Time Bed Capacity Alert Strip */}
+              {snapshot.activeAlerts.length > 0 && activeTab === 'overview' && (
+                <div
+                  className={`rounded-lg border px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${
+                    criticalCount > 0
+                      ? 'bg-red-50 border-red-200 text-red-900'
+                      : 'bg-amber-50 border-amber-200 text-amber-900'
+                  }`}
+                >
+                  <div className="flex items-start gap-3">
+                    <AlertTriangle
+                      className={`w-5 h-5 shrink-0 mt-0.5 ${
+                        criticalCount > 0 ? 'text-red-600' : 'text-amber-600'
+                      }`}
+                    />
+                    <div className="space-y-0.5">
+                      <div className="text-sm font-semibold">
+                        แจ้งเตือนความหนาแน่นเตียง ({snapshot.activeAlerts.length} วอร์ดเกินเกณฑ์)
+                      </div>
+                      <p className="text-xs opacity-90">
+                        {snapshot.activeAlerts
+                          .map((a) => `${a.wardName} (${a.occupancyPct}%)`)
+                          .join(' · ')}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('wards')}
+                      className="px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 text-slate-800 rounded hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+                    >
+                      จัดการเตียงรายวอร์ด
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('alerts')}
+                      className="px-3 py-1.5 text-xs font-medium bg-slate-900 text-white rounded hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                    >
+                      ดูศูนย์แจ้งเตือน
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Sub-header context line */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 print:hidden">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-slate-700">{snapshot.hosxpStatus.hostLabel}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono-tabular">
+                    อัปเดตล่าสุด {new Date(snapshot.generatedAt).toLocaleTimeString('th-TH')}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    เกณฑ์เฝ้าระวัง {snapshot.settings.warningOccupancyPct}% / วิกฤต{' '}
+                    {snapshot.settings.criticalOccupancyPct}%
+                  </span>
+                </div>
+                <div className="flex md:hidden items-center gap-1 p-1 bg-slate-100 rounded-md">
+                  {(['realtime', '7d', '30d'] as const).map((win) => (
+                    <button
+                      key={win}
+                      type="button"
+                      onClick={() => setTimeWindow(win)}
+                      className={`px-2.5 py-1 text-xs font-medium rounded ${
+                        timeWindow === win ? 'bg-white text-slate-900' : 'text-slate-600'
+                      }`}
+                    >
+                      {win === 'realtime' ? 'สด' : win}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* TAB 1: EXECUTIVE OVERVIEW */}
+              {activeTab === 'overview' && (
+                <div className="space-y-6">
+                  {/* Attending Physician (Zero-PII MD-XXXX) Filter Bar */}
+                  <section
+                    aria-label="ตัวกรองแพทย์ผู้ดูแลแบบไม่ระบุตัวตน"
+                    className="bg-white border border-slate-200 rounded-lg p-4 space-y-3"
+                  >
+                    <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                      <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+                        <Stethoscope className="w-4 h-4 text-teal-800 shrink-0 mt-0.5 sm:mt-0" />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <label
+                              htmlFor="attending-physician-select"
+                              className="text-sm font-semibold text-slate-900"
+                            >
+                              กรองตามแพทย์ผู้ดูแล (Attending Physician)
+                            </label>
+                            <span className="text-xs text-emerald-700 font-medium">
+                              · Zero-PII (รหัสสมมติ MD-XXXX)
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            ระบบแปลงรหัสแพทย์ HOSxP เป็นรหัสลำดับสมมติฝั่งเซิร์ฟเวอร์ ไม่ส่งชื่อ-สกุลหรือเลขใบประกอบวิชาชีพจริงออกไปยังเบราว์เซอร์
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <select
+                          id="attending-physician-select"
+                          value={selectedDoctorToken}
+                          onChange={(e) => setSelectedDoctorToken(e.target.value)}
+                          className="px-3 py-2 text-xs font-medium bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-700 min-w-[260px]"
+                        >
+                          <option value="ALL">
+                            แพทย์ผู้ดูแลทั้งหมด ({snapshot.attendingPhysicians.length} ท่าน)
+                          </option>
+                          {snapshot.attendingPhysicians.map((doc) => (
+                            <option key={doc.anonymousDoctorToken} value={doc.anonymousDoctorToken}>
+                              {doc.anonymousDoctorToken} · {doc.specialtyGroup} (ครองเตียง {doc.activeCasesCount}{' '}
+                              เคส)
+                            </option>
+                          ))}
+                        </select>
+
+                        {selectedDoctorToken !== 'ALL' && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedDoctorToken('ALL')}
+                            className="px-3 py-2 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            แสดงแพทย์ทุกท่าน
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Quick Attending Physician Switcher + Scoped Caseload Summary */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+                      <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedDoctorToken('ALL')}
+                          className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                            selectedDoctorToken === 'ALL'
+                              ? 'bg-white text-slate-900 shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          ทั้งหมด
+                        </button>
+                        {snapshot.attendingPhysicians.map((doc) => (
+                          <button
+                            key={doc.anonymousDoctorToken}
+                            type="button"
+                            onClick={() => setSelectedDoctorToken(doc.anonymousDoctorToken)}
+                            className={`px-2.5 py-1 text-xs font-mono-tabular font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                              selectedDoctorToken === doc.anonymousDoctorToken
+                                ? 'bg-teal-800 text-white shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                            title={doc.specialtyGroup}
+                          >
+                            {doc.anonymousDoctorToken} ({doc.activeCasesCount})
+                          </button>
+                        ))}
+                      </div>
+
+                      {selectedPhysician && (
+                        <div className="text-xs text-slate-600 font-mono-tabular flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-teal-800">
+                            {selectedPhysician.anonymousDoctorToken} · {selectedPhysician.specialtyGroup}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>ครองเตียง {selectedPhysician.activeCasesCount} ราย</span>
+                          <span aria-hidden="true">·</span>
+                          <span>แอดมิท {selectedPhysician.totalAdmissionsCount} ครั้ง</span>
+                          <span aria-hidden="true">·</span>
+                          <span>ALOS {selectedPhysician.alosDays} วัน</span>
+                        </div>
+                      )}
+                    </div>
+                  </section>
+
+                  {/* 5-Column KPI Strip */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
+                    <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-1.5">
+                      <div className="text-xs text-slate-500">
+                        {selectedDoctorToken === 'ALL'
+                          ? 'อัตราการครองเตียงรวม (BOR)'
+                          : `สัดส่วนครองเตียง (${selectedDoctorToken})`}
+                      </div>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span
+                          className={`text-2xl font-bold font-mono-tabular ${
+                            snapshot.summary.hospitalAlertStatus === 'critical'
+                              ? 'text-red-700'
+                              : snapshot.summary.hospitalAlertStatus === 'warning'
+                              ? 'text-amber-700'
+                              : 'text-slate-900'
+                          }`}
+                        >
+                          {snapshot.summary.overallOccupancyPct}%
+                        </span>
+                        <span className="text-xs font-medium text-slate-600">
+                          {selectedDoctorToken !== 'ALL'
+                            ? 'สัดส่วนเคสที่ดูแล'
+                            : snapshot.summary.hospitalAlertStatus === 'critical'
+                            ? 'วิกฤต'
+                            : snapshot.summary.hospitalAlertStatus === 'warning'
+                            ? 'เฝ้าระวัง'
+                            : 'ปกติ'}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-500 font-mono-tabular">
+                        ครอง {snapshot.summary.totalOccupiedBeds}/{snapshot.summary.totalStandardBeds} เตียง · ว่าง{' '}
+                        {snapshot.summary.totalAvailableBeds}
+                      </div>
+                    </div>
+
+                    <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-1.5">
+                      <div className="text-xs text-slate-500">วันนอนเฉลี่ย (ALOS)</div>
+                      <div className="text-2xl font-bold font-mono-tabular text-slate-900">
+                        {snapshot.summary.alosDays} <span className="text-sm font-normal">วัน</span>
+                      </div>
+                      <div className="text-xs text-slate-500 font-mono-tabular">
+                        นอนนาน ≥{snapshot.settings.longStayThresholdDays} วัน: {snapshot.summary.longStayCount} ราย · จำหน่ายวันนี้{' '}
+                        {snapshot.summary.expectedDischargesToday}
+                      </div>
+                    </div>
+
+                    <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-1.5">
+                      <div className="text-xs text-slate-500">ผู้ป่วยไม่ซ้ำรายคน (Mapped HN)</div>
+                      <div className="text-2xl font-bold font-mono-tabular text-slate-900">
+                        {snapshot.summary.uniquePatientsCount}{' '}
+                        <span className="text-sm font-normal">คน</span>
+                      </div>
+                      <div className="text-xs text-slate-500 font-mono-tabular">
+                        แอดมิทรวม {snapshot.summary.totalAdmissionsCount} ครั้ง (Zero PII)
+                      </div>
+                    </div>
+
+                    <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-1.5">
+                      <div className="text-xs text-slate-500">อัตราการรับเข้าซ้ำ (AN/HN)</div>
+                      <div className="text-2xl font-bold font-mono-tabular text-teal-800">
+                        {snapshot.summary.anHnRatio.toFixed(2)}{' '}
+                        <span className="text-sm font-normal">เท่า</span>
+                      </div>
+                      <div className="text-xs text-slate-500 font-mono-tabular">
+                        รับซ้ำ ≤28 วัน: {snapshot.summary.readmission28dCount} ราย ({snapshot.summary.readmission28dRatePct}%)
+                      </div>
+                    </div>
+
+                    <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-1.5">
+                      <div className="text-xs text-slate-500">ภาระงานพยาบาลและหมุนเวียนเตียง</div>
+                      <div className="text-2xl font-bold font-mono-tabular text-slate-900">
+                        {snapshot.summary.overallWorkloadPct}%
+                      </div>
+                      <div className="text-xs text-slate-500 font-mono-tabular">
+                        BTR {snapshot.summary.bedTurnoverRate} · พยาบาล {snapshot.summary.totalNursesOnShift} คน/เวร
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Main Chart + Ward Summary Grid */}
+                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+                    <section className="xl:col-span-7 bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <div>
+                          <h2 className="text-base font-semibold text-slate-900">
+                            แนวโน้มอัตราการครองเตียงย้อนหลัง 14 วัน
+                          </h2>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            เทียบเส้นเกณฑ์แจ้งเตือนเฝ้าระวังและวิกฤตของโรงพยาบาล
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('alerts')}
+                          className="text-xs font-medium text-teal-800 hover:underline cursor-pointer"
+                        >
+                          ปรับเกณฑ์แจ้งเตือน
+                        </button>
+                      </div>
+                      <OccupancyTrendChart
+                        data={snapshot.trend14d}
+                        warningPct={snapshot.settings.warningOccupancyPct}
+                        criticalPct={snapshot.settings.criticalOccupancyPct}
+                      />
+                    </section>
+
+                    <section className="xl:col-span-5 bg-white border border-slate-200 rounded-lg overflow-hidden flex flex-col">
+                      <div className="p-5 border-b border-slate-200 flex items-center justify-between gap-2">
+                        <div>
+                          <h2 className="text-base font-semibold text-slate-900">
+                            ความหนาแน่นรายวอร์ด (Ward Status)
+                          </h2>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            เรียงตามหอผู้ป่วยในหลักของ ร.พ.ดอนพุด
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('wards')}
+                          className="text-xs font-medium text-teal-800 hover:underline whitespace-nowrap cursor-pointer"
+                        >
+                          ดูผังเตียง
+                        </button>
+                      </div>
+
+                      <div className="divide-y divide-slate-100 flex-1">
+                        {snapshot.wards.map((ward) => {
+                          const barColor =
+                            ward.alertStatus === 'critical'
+                              ? 'bg-red-600'
+                              : ward.alertStatus === 'warning'
+                              ? 'bg-amber-600'
+                              : 'bg-teal-800';
+                          const statusText =
+                            ward.alertStatus === 'critical'
+                              ? 'วิกฤต'
+                              : ward.alertStatus === 'warning'
+                              ? 'เฝ้าระวัง'
+                              : 'ปกติ';
+                          const statusClass =
+                            ward.alertStatus === 'critical'
+                              ? 'text-red-700'
+                              : ward.alertStatus === 'warning'
+                              ? 'text-amber-700'
+                              : 'text-emerald-700';
+
+                          return (
+                            <div key={ward.wardCode} className="p-4 space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="text-sm font-medium text-slate-900 truncate">
+                                    {ward.wardName}
+                                  </div>
+                                  <div className="text-xs text-slate-500 font-mono-tabular">
+                                    ครอง {ward.occupiedBeds}/{ward.standardBeds} เตียง · ALOS {ward.alosDays} วัน ·
+                                    Workload {ward.workloadPct}%
+                                  </div>
+                                </div>
+                                <div className="text-right shrink-0">
+                                  <div className="font-mono-tabular text-sm font-bold text-slate-900">
+                                    {ward.occupancyPct}%
+                                  </div>
+                                  <div className={`text-xs font-medium ${statusClass}`}>
+                                    {statusText}
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="h-2 w-full bg-slate-100 rounded-sm overflow-hidden">
+                                <div
+                                  className={`h-full transition-all duration-200 ${barColor}`}
+                                  style={{ width: `${Math.min(100, ward.occupancyPct)}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  </div>
+
+                  {/* 24-Hour Peak Admission & Discharge Flow Section */}
+                  <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <div>
+                        <h2 className="text-base font-semibold text-slate-900">
+                          ช่วงเวลาที่มีการรับผู้ป่วยเข้า (Admission) และจำหน่าย (Discharge) หนาแน่นรายวัน
+                        </h2>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          วิเคราะห์ปริมาณรับเข้า–จำหน่ายรายชั่วโมง (00:00–23:59) แบ่งตามเวรพยาบาลเพื่อบริหารคิวเตียงและทำความสะอาดเตียง
+                        </p>
+                      </div>
+                      <span className="text-xs text-slate-500 font-mono-tabular">
+                        {timeWindow === '7d' ? 'ฐานข้อมูล 7 วันล่าสุด' : 'ฐานข้อมูล 30 วัน + เหตุการณ์สดวันนี้'}
+                      </span>
+                    </div>
+                    <HourlyAdmissionDischargeChart
+                      data={snapshot.hourlyFlow}
+                      peakAdmissionHourLabel={snapshot.summary.peakAdmissionHourLabel}
+                      peakAdmissionCount={snapshot.summary.peakAdmissionCount}
+                      peakAdmissionShift={snapshot.summary.peakAdmissionShift}
+                      peakDischargeHourLabel={snapshot.summary.peakDischargeHourLabel}
+                      peakDischargeCount={snapshot.summary.peakDischargeCount}
+                      peakDischargeShift={snapshot.summary.peakDischargeShift}
+                    />
+                  </section>
+
+                  {/* Housekeeping & Bed Turnover TAT Summary Strip */}
+                  <section className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <h2 className="text-base font-semibold text-slate-900">
+                          ติดตามเวลาหมุนเวียนทำความสะอาดเตียงหลังจำหน่าย (Bed Turnover TAT)
+                        </h2>
+                        {snapshot.summary.overdueCleanCount > 0 ? (
+                          <span className="text-xs font-semibold text-red-700">
+                            · เกินเกณฑ์ SLA {snapshot.summary.overdueCleanCount} เตียง
+                          </span>
+                        ) : (
+                          <span className="text-xs font-medium text-emerald-700">
+                            · อยู่ในเกณฑ์ SLA
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 font-mono-tabular">
+                        <span>รอทำความสะอาด/ฆ่าเชื้อ {snapshot.summary.pendingCleanCount} เตียง</span>
+                        <span aria-hidden="true">·</span>
+                        <span>TAT เฉลี่ยวันนี้ {snapshot.summary.avgTurnoverTatMinutes} นาที</span>
+                        <span aria-hidden="true">·</span>
+                        <span>ผ่านเกณฑ์ SLA {snapshot.summary.slaCompliancePct}%</span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('turnover')}
+                        className="px-3.5 py-2 text-xs font-medium rounded-md bg-teal-800 text-white hover:bg-teal-900 whitespace-nowrap cursor-pointer"
+                      >
+                        เปิดคิวแม่บ้านและแจ้งเตือน ({snapshot.summary.pendingCleanCount})
+                      </button>
+                    </div>
+                  </section>
+
+                  {/* Bottom Split: LOS Summary & Quick PDPA / HOSxP Verification */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    <section className="lg:col-span-6 bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <div>
+                          <h2 className="text-base font-semibold text-slate-900">
+                            สรุประยะเวลานอนพักรักษาตัว (LOS Buckets)
+                          </h2>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            ติดตามสัดส่วนผู้ป่วยระยะสั้นเทียบกับผู้ป่วยครองเตียงนาน
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('los')}
+                          className="text-xs font-medium text-teal-800 hover:underline cursor-pointer"
+                        >
+                          วิเคราะห์ภาระงานและ LOS
+                        </button>
+                      </div>
+                      <LosDistributionBars buckets={snapshot.losDistribution} />
+                    </section>
+
+                    <section className="lg:col-span-6 bg-white border border-slate-200 rounded-lg p-5 flex flex-col justify-between gap-4">
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <h2 className="text-base font-semibold text-slate-900">
+                            การเชื่อมต่อ HOSxP และความปลอดภัย Zero PII
+                          </h2>
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                            <ShieldCheck className="w-4 h-4" />
+                            Verified
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-600 leading-relaxed">
+                          ระบบประมวลผล Anonymous Sequential Mapping แปลงรหัส HN/AN และรหัสแพทย์จริงจากตาราง{' '}
+                          <code className="font-mono-tabular text-slate-800">hos.ipt</code> เป็นรหัสลำดับ{' '}
+                          <code className="font-mono-tabular text-teal-800">PT-XXXX</code>,{' '}
+                          <code className="font-mono-tabular text-teal-800">AD-XXXX</code> และ{' '}
+                          <code className="font-mono-tabular text-teal-800">MD-XXXX</code>{' '}
+                          ตั้งแต่ฝั่งเซิร์ฟเวอร์ ทำให้กรองตามแพทย์และวิเคราะห์ Unique HN / Readmission (AN/HN) ได้โดยไม่มี PII บนเบราว์เซอร์
+                        </p>
+                        <div className="grid grid-cols-3 gap-3 pt-1 text-xs border-t border-slate-100">
+                          <div>
+                            <div className="text-slate-500">Mapped Patients</div>
+                            <div className="font-mono-tabular font-semibold text-slate-900 mt-0.5">
+                              {snapshot.hosxpStatus.mappedPatientsInVault} ราย
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-slate-500">Mapped Doctors</div>
+                            <div className="font-mono-tabular font-semibold text-slate-900 mt-0.5">
+                              {snapshot.hosxpStatus.mappedDoctorsInVault} ท่าน
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-slate-500">PII Leaked to Client</div>
+                            <div className="font-mono-tabular font-semibold text-emerald-700 mt-0.5">
+                              0 ฟิลด์
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('hosxp')}
+                          className="px-3.5 py-2 text-xs font-medium rounded-md border border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        >
+                          ตรวจสอบ JSON Payload (Zero-PII Audit)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('wards')}
+                          className="px-3.5 py-2 text-xs font-medium rounded-md bg-teal-800 text-white hover:bg-teal-900 cursor-pointer"
+                        >
+                          ทดสอบจำลองรับเข้า-จำหน่าย HOSxP
+                        </button>
+                      </div>
+                    </section>
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 2: WARD CAPACITY */}
+              {activeTab === 'wards' && (
+                <WardCapacityView
+                  hospitalName={snapshot.hospitalName}
+                  generatedAt={snapshot.generatedAt}
+                  timeWindow={snapshot.timeWindow}
+                  selectedDoctorToken={snapshot.selectedDoctorToken}
+                  wards={snapshot.wards}
+                  settings={snapshot.settings}
+                  busyAction={busyAction}
+                  onSimulateAdmit={handleSimulateAdmit}
+                  onSimulateDischarge={handleSimulateDischarge}
+                  onHousekeepingAction={handleHousekeepingAction}
+                />
+              )}
+
+              {/* TAB 3: BED TURNOVER TAT & HOUSEKEEPING */}
+              {activeTab === 'turnover' && (
+                <BedTurnoverView
+                  snapshot={snapshot}
+                  busyAction={busyAction}
+                  onHousekeepingAction={handleHousekeepingAction}
+                />
+              )}
+
+              {/* TAB 4: LOS & WORKLOAD */}
+              {activeTab === 'los' && <LosWorkloadView snapshot={snapshot} />}
+
+              {/* TAB 4: BED ALERTS */}
+              {activeTab === 'alerts' && (
+                <AlertsAndHosxpView
+                  mode="alerts"
+                  snapshot={snapshot}
+                  busyAction={busyAction}
+                  onAcknowledgeAlert={handleAcknowledgeAlert}
+                  onUpdateSettings={handleUpdateSettings}
+                  onResetScenario={handleResetScenario}
+                />
+              )}
+
+              {/* TAB 5: HOSXP & PDPA AUDIT */}
+              {activeTab === 'hosxp' && (
+                <AlertsAndHosxpView
+                  mode="hosxp"
+                  snapshot={snapshot}
+                  busyAction={busyAction}
+                  onAcknowledgeAlert={handleAcknowledgeAlert}
+                  onUpdateSettings={handleUpdateSettings}
+                  onResetScenario={handleResetScenario}
+                />
+              )}
+
+              {/* TAB 6: ADMIN & BACKUP SYSTEM */}
+              {activeTab === 'admin' && (
+                <AdminAndBackupView
+                  adminToken={adminToken}
+                  onTokenChange={setAdminToken}
+                  onSnapshotUpdated={setSnapshot}
+                />
+              )}
+
+              {/* TAB 7: IMPLEMENTATION GUIDE */}
+              {activeTab === 'guide' && <ImplementationGuideView />}
+            </>
+          ) : null}
+        </main>
+      </div>
+    </div>
+  );
+}

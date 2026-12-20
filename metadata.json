@@ -1,0 +1,6 @@
+{
+  "name": "Don Phut Hospital IPD Executive Dashboard",
+  "description": "ระบบติดตามสถิติผู้ป่วยใน ความหนาแน่นเตียง ระยะเวลาการนอนพัก และภาระงานรายวอร์ด โรงพยาบาลดอนพุด เชื่อมต่อ HOSxP แบบ PDPA-by-Design (Zero PII)",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
