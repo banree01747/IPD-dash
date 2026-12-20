@@ -11,6 +11,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
+import { useOccupancyChangeTracker } from '../hooks/useOccupancyChangeTracker';
 import type { AnonymousBedCase, ThresholdSettings, TimeWindow, WardSummary } from '../types/ipd';
 import { generateWardBedMatrixPdf } from '../utils/wardMatrixPdf';
 
@@ -60,6 +61,7 @@ export function WardCapacityView({
     null
   );
   const [showReportPreview, setShowReportPreview] = useState<boolean>(false);
+  const { changedWards, changedBeds } = useOccupancyChangeTracker(wards);
 
   const visibleWards =
     selectedWardCode === 'ALL' ? wards : wards.filter((w) => w.wardCode === selectedWardCode);
@@ -250,11 +252,27 @@ export function WardCapacityView({
         <div className="space-y-6">
           {visibleWards.map((ward) => {
             const filteredBeds = ward.beds.filter(filterBed);
+            const isWardChanged = changedWards.has(ward.wardCode);
+            const wardBadgePulse = isWardChanged
+              ? ward.alertStatus === 'critical'
+                ? 'animate-status-change-critical'
+                : ward.alertStatus === 'warning'
+                ? 'animate-status-change-warning'
+                : 'animate-status-change-normal'
+              : ward.alertStatus === 'critical'
+              ? 'animate-live-critical'
+              : ward.alertStatus === 'warning'
+              ? 'animate-live-warning'
+              : '';
 
             return (
               <section
                 key={ward.wardCode}
-                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden"
+                className={`bg-white dark:bg-slate-900 border rounded-lg overflow-hidden occupancy-badge-base ${
+                  isWardChanged
+                    ? 'border-teal-400 dark:border-teal-600'
+                    : 'border-slate-200 dark:border-slate-800'
+                }`}
               >
                 <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
                   <div className="space-y-1">
@@ -263,9 +281,9 @@ export function WardCapacityView({
                         {ward.wardName}
                       </h2>
                       <span
-                        className={`text-xs font-medium px-2 py-0.5 rounded border ${getStatusStyle(
+                        className={`text-xs font-semibold px-2.5 py-0.5 rounded border occupancy-badge-base ${getStatusStyle(
                           ward.alertStatus
-                        )}`}
+                        )} ${wardBadgePulse}`}
                       >
                         {getStatusLabel(ward.alertStatus)} · {ward.occupancyPct}%
                       </span>
@@ -345,12 +363,16 @@ export function WardCapacityView({
                           inspectedBed?.bedCode === bed.bedCode &&
                           inspectedBed?.wardCode === bed.wardCode;
 
+                        const isBedChanged = changedBeds.has(`${ward.wardCode}:${bed.bedCode}`);
+
                         return (
                           <button
                             key={bed.bedCode}
                             type="button"
                             onClick={() => setInspectedBed(bed)}
-                            className={`text-left p-3.5 rounded-md border transition-colors cursor-pointer ${
+                            className={`text-left p-3.5 rounded-md border bed-tile-smooth cursor-pointer ${
+                              isBedChanged ? 'animate-bed-change ' : ''
+                            }${
                               isSelected
                                 ? 'border-teal-700 dark:border-teal-500 bg-teal-50/40 dark:bg-teal-950/40'
                                 : bed.occupied

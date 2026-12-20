@@ -13,6 +13,7 @@ import {
   Sun,
   UserMinus,
 } from 'lucide-react';
+import { useOccupancyChangeTracker } from '../hooks/useOccupancyChangeTracker';
 import type { IpdDashboardSnapshot } from '../types/ipd';
 
 interface TabletOperationsViewProps {
@@ -48,6 +49,11 @@ export function TabletOperationsView({
 }: TabletOperationsViewProps) {
   const [selectedWardCode, setSelectedWardCode] = useState<string>('ALL');
   const [tabletError, setTabletError] = useState<string | null>(null);
+  const { changedWards, changedBeds } = useOccupancyChangeTracker(
+    snapshot.wards,
+    snapshot.summary.hospitalAlertStatus,
+    snapshot.summary.overallOccupancyPct
+  );
 
   const activeWard =
     selectedWardCode === 'ALL'
@@ -165,20 +171,30 @@ export function TabletOperationsView({
           >
             ทุกวอร์ด ({snapshot.wards.length})
           </button>
-          {snapshot.wards.map((w) => (
-            <button
-              key={w.wardCode}
-              type="button"
-              onClick={() => setSelectedWardCode(w.wardCode)}
-              className={`min-h-[46px] px-4 py-2 text-sm font-semibold rounded-lg border cursor-pointer whitespace-nowrap font-mono-tabular ${
-                selectedWardCode === w.wardCode
-                  ? 'bg-teal-800 border-teal-800 text-white'
-                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200'
-              }`}
-            >
-              {w.wardShortName} ({w.occupiedBeds}/{w.standardBeds})
-            </button>
-          ))}
+          {snapshot.wards.map((w) => {
+            const isWardChanged = changedWards.has(w.wardCode);
+            const wardPulse = isWardChanged
+              ? w.alertStatus === 'critical'
+                ? 'animate-status-change-critical'
+                : w.alertStatus === 'warning'
+                ? 'animate-status-change-warning'
+                : 'animate-status-change-normal'
+              : '';
+            return (
+              <button
+                key={w.wardCode}
+                type="button"
+                onClick={() => setSelectedWardCode(w.wardCode)}
+                className={`min-h-[46px] px-4 py-2 text-sm font-semibold rounded-lg border occupancy-badge-base cursor-pointer whitespace-nowrap font-mono-tabular ${wardPulse} ${
+                  selectedWardCode === w.wardCode
+                    ? 'bg-teal-800 border-teal-800 text-white'
+                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                {w.wardShortName} ({w.occupiedBeds}/{w.standardBeds})
+              </button>
+            );
+          })}
         </div>
 
         {tabletError && (
@@ -423,9 +439,34 @@ export function TabletOperationsView({
               <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                      {activeWard.wardName}
-                    </h2>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                        {activeWard.wardName}
+                      </h2>
+                      <span
+                        className={`text-xs font-semibold px-2 py-0.5 rounded border occupancy-badge-base font-mono-tabular ${
+                          activeWard.alertStatus === 'critical'
+                            ? 'text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border-red-200 dark:border-red-900'
+                            : activeWard.alertStatus === 'warning'
+                            ? 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-900'
+                            : 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900'
+                        } ${
+                          changedWards.has(activeWard.wardCode)
+                            ? activeWard.alertStatus === 'critical'
+                              ? 'animate-status-change-critical'
+                              : activeWard.alertStatus === 'warning'
+                              ? 'animate-status-change-warning'
+                              : 'animate-status-change-normal'
+                            : activeWard.alertStatus === 'critical'
+                            ? 'animate-live-critical'
+                            : activeWard.alertStatus === 'warning'
+                            ? 'animate-live-warning'
+                            : ''
+                        }`}
+                      >
+                        {activeWard.occupancyPct}%
+                      </span>
+                    </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400 font-mono-tabular mt-0.5">
                       ครองเตียง {activeWard.occupiedBeds}/{activeWard.standardBeds} ({activeWard.occupancyPct}%)
                       · พยาบาล/เวร {activeWard.nursesOnShift} คน · ภาระงาน {activeWard.workloadPct}%
@@ -458,7 +499,11 @@ export function TabletOperationsView({
                   {activeWard.beds.map((bed) => (
                     <div
                       key={bed.bedCode}
-                      className={`rounded-lg border p-3.5 space-y-1.5 ${
+                      className={`rounded-lg border p-3.5 space-y-1.5 bed-tile-smooth ${
+                        changedBeds.has(`${activeWard.wardCode}:${bed.bedCode}`)
+                          ? 'animate-bed-change '
+                          : ''
+                      }${
                         bed.occupied
                           ? bed.expectedDischargeToday
                             ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800'

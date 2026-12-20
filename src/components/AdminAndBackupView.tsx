@@ -28,6 +28,7 @@ import type {
   ThresholdSettings,
   WardAdminConfig,
 } from '../types/ipd';
+import { fetchJsonWithRetry, parseJsonResponse } from '../utils/api';
 
 interface AdminAndBackupViewProps {
   adminToken: string | null;
@@ -115,13 +116,20 @@ export function AdminAndBackupView({
         });
         if (res.status === 401) {
           onTokenChange(null);
-          const statusRes = await fetch('/api/admin/status');
-          setAuthStatus(await statusRes.json());
+          const status = await fetchJsonWithRetry<AdminAuthStatus>(
+            '/api/admin/status',
+            undefined,
+            'ไม่สามารถตรวจสอบสถานะผู้ดูแลระบบได้',
+            1
+          );
+          setAuthStatus(status);
           setOverview(null);
           return;
         }
-        if (!res.ok) throw new Error('ไม่สามารถโหลดข้อมูลผู้ดูแลระบบได้');
-        const data: AdminOverviewData = await res.json();
+        const data = await parseJsonResponse<AdminOverviewData>(
+          res,
+          'ไม่สามารถโหลดข้อมูลผู้ดูแลระบบได้'
+        );
         setOverview(data);
         setAuthStatus(data.authStatus);
         if (data.hosxpConfig) {
@@ -139,9 +147,13 @@ export function AdminAndBackupView({
         }
         setWardDrafts(drafts);
       } else {
-        const statusRes = await fetch('/api/admin/status');
-        if (!statusRes.ok) throw new Error('ไม่สามารถตรวจสอบสถานะผู้ดูแลระบบได้');
-        setAuthStatus(await statusRes.json());
+        const status = await fetchJsonWithRetry<AdminAuthStatus>(
+          '/api/admin/status',
+          undefined,
+          'ไม่สามารถตรวจสอบสถานะผู้ดูแลระบบได้',
+          1
+        );
+        setAuthStatus(status);
         setOverview(null);
       }
     } catch (err) {
@@ -174,8 +186,10 @@ export function AdminAndBackupView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ passcode: setupPasscode }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'ตั้งรหัสผ่านไม่สำเร็จ');
+      const data = await parseJsonResponse<{ token: string }>(
+        res,
+        'ตั้งรหัสผ่านไม่สำเร็จ'
+      );
       setSetupPasscode('');
       setSetupConfirm('');
       onTokenChange(data.token);
@@ -198,8 +212,10 @@ export function AdminAndBackupView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ passcode: loginPasscode }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'รหัสผ่านไม่ถูกต้อง');
+      const data = await parseJsonResponse<{ token: string }>(
+        res,
+        'รหัสผ่านไม่ถูกต้อง'
+      );
       setLoginPasscode('');
       onTokenChange(data.token);
       setNotice('เข้าสู่ระบบผู้ดูแลระบบเรียบร้อยแล้ว');
@@ -252,8 +268,10 @@ export function AdminAndBackupView({
           queryTimeoutMs: hosxpDraft.queryTimeoutMs,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'บันทึกการตั้งค่า HOSxP ไม่สำเร็จ');
+      const data = await parseJsonResponse<{ snapshot?: IpdDashboardSnapshot }>(
+        res,
+        'บันทึกการตั้งค่า HOSxP ไม่สำเร็จ'
+      );
       if (data.snapshot) onSnapshotUpdated(data.snapshot);
       setHosxpPasswordDraft('');
       setClearHosxpPassword(false);
@@ -292,8 +310,10 @@ export function AdminAndBackupView({
           queryTimeoutMs: hosxpDraft.queryTimeoutMs,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'ทดสอบเชื่อมต่อ HOSxP ไม่สำเร็จ');
+      const data = await parseJsonResponse<{
+        snapshot?: IpdDashboardSnapshot;
+        hosxpConfig?: HosxpConnectionAdminConfig;
+      }>(res, 'ทดสอบเชื่อมต่อ HOSxP ไม่สำเร็จ');
       if (data.snapshot) onSnapshotUpdated(data.snapshot);
       if (data.hosxpConfig) {
         setHosxpDraft(data.hosxpConfig);
@@ -329,8 +349,10 @@ export function AdminAndBackupView({
           ...thresholdDraft,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'บันทึกการตั้งค่าระบบไม่สำเร็จ');
+      const data = await parseJsonResponse<{ snapshot?: IpdDashboardSnapshot }>(
+        res,
+        'บันทึกการตั้งค่าระบบไม่สำเร็จ'
+      );
       if (data.snapshot) onSnapshotUpdated(data.snapshot);
       await loadAdminState();
       setNotice('บันทึกข้อมูลโรงพยาบาล เกณฑ์ความหนาแน่นเตียง และเกณฑ์ SLA เรียบร้อยแล้ว');
@@ -361,8 +383,10 @@ export function AdminAndBackupView({
           nursesOnShift: draft.nursesOnShift,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'บันทึกข้อมูลวอร์ดไม่สำเร็จ');
+      const data = await parseJsonResponse<{ snapshot?: IpdDashboardSnapshot }>(
+        res,
+        'บันทึกข้อมูลวอร์ดไม่สำเร็จ'
+      );
       if (data.snapshot) onSnapshotUpdated(data.snapshot);
       await loadAdminState();
       setNotice(`บันทึกโครงสร้างเตียงและอัตรากำลังวอร์ด ${draft.wardShortName} เรียบร้อยแล้ว`);
@@ -388,8 +412,10 @@ export function AdminAndBackupView({
         },
         body: JSON.stringify({ label: backupLabel, note: backupNote }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'สำรองข้อมูลไม่สำเร็จ');
+      const data = await parseJsonResponse<{ backup: { backupId: string } }>(
+        res,
+        'สำรองข้อมูลไม่สำเร็จ'
+      );
       setBackupNote('');
       await loadAdminState();
       setNotice(`สร้างจุดสำรองข้อมูล ${data.backup.backupId} (Zero-PII Verified) สำเร็จ`);
@@ -440,8 +466,10 @@ export function AdminAndBackupView({
         },
         body: JSON.stringify({ backupId }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'กู้คืนข้อมูลไม่สำเร็จ');
+      const data = await parseJsonResponse<{ snapshot?: IpdDashboardSnapshot }>(
+        res,
+        'กู้คืนข้อมูลไม่สำเร็จ'
+      );
       if (data.snapshot) onSnapshotUpdated(data.snapshot);
       await loadAdminState();
       setNotice(`กู้คืนระบบจากจุดสำรอง ${backupId} เรียบร้อยแล้ว`);
@@ -471,8 +499,10 @@ export function AdminAndBackupView({
         },
         body: JSON.stringify({ backupPayload: parsed }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'กู้คืนจากไฟล์อัปโหลดไม่สำเร็จ');
+      const data = await parseJsonResponse<{ snapshot?: IpdDashboardSnapshot }>(
+        res,
+        'กู้คืนจากไฟล์อัปโหลดไม่สำเร็จ'
+      );
       if (data.snapshot) onSnapshotUpdated(data.snapshot);
       await loadAdminState();
       setNotice(`กู้คืนระบบจากไฟล์ ${file.name} (ตรวจสอบ SHA-256 & Zero PII ผ่านแล้ว) สำเร็จ`);
@@ -493,8 +523,7 @@ export function AdminAndBackupView({
         method: 'DELETE',
         headers: { Authorization: `Bearer ${adminToken}` },
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'ลบไฟล์สำรองไม่สำเร็จ');
+      await parseJsonResponse(res, 'ลบไฟล์สำรองไม่สำเร็จ');
       await loadAdminState();
       setNotice(`ลบไฟล์สำรอง ${backupId} แล้ว`);
     } catch (err) {
@@ -522,8 +551,10 @@ export function AdminAndBackupView({
           signingSecret: webhookSecretDraft,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'บันทึก Webhook ไม่สำเร็จ');
+      const data = await parseJsonResponse<{
+        snapshot?: IpdDashboardSnapshot;
+        webhookStatus?: { maskedDestination?: string | null };
+      }>(res, 'บันทึก Webhook ไม่สำเร็จ');
       if (data.snapshot) onSnapshotUpdated(data.snapshot);
       setWebhookSecretDraft('');
       await loadAdminState();
@@ -549,8 +580,10 @@ export function AdminAndBackupView({
         method: 'POST',
         headers: { Authorization: `Bearer ${adminToken}` },
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'ทดสอบส่ง Webhook ไม่สำเร็จ');
+      const data = await parseJsonResponse<{
+        snapshot?: IpdDashboardSnapshot;
+        entry?: { deliveryStatus?: string; detail?: string };
+      }>(res, 'ทดสอบส่ง Webhook ไม่สำเร็จ');
       if (data.snapshot) onSnapshotUpdated(data.snapshot);
       await loadAdminState();
       const status = data.entry?.deliveryStatus;

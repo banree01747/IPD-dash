@@ -34,12 +34,14 @@ import { ImplementationGuideView } from './components/ImplementationGuideView';
 import { LosWorkloadView } from './components/LosWorkloadView';
 import { TabletOperationsView } from './components/TabletOperationsView';
 import { WardCapacityView } from './components/WardCapacityView';
+import { useOccupancyChangeTracker } from './hooks/useOccupancyChangeTracker';
 import type {
   ErPriorityLevel,
   IpdDashboardSnapshot,
   ThresholdSettings,
   TimeWindow,
 } from './types/ipd';
+import { fetchJsonWithRetry, parseJsonResponse } from './utils/api';
 
 type NavTab =
   | 'overview'
@@ -95,6 +97,11 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const initialDefaultWindowSynced = useRef<boolean>(false);
+  const { hospitalStatusChanged, changedWards } = useOccupancyChangeTracker(
+    snapshot?.wards,
+    snapshot?.summary.hospitalAlertStatus,
+    snapshot?.summary.overallOccupancyPct
+  );
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
@@ -114,12 +121,12 @@ export default function App() {
           window: win,
           doctorToken: docToken,
         });
-        const res = await fetch(`/api/ipd/overview?${params.toString()}`);
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw new Error(body.error || 'ไม่สามารถเชื่อมต่อข้อมูล IPD จากเซิร์ฟเวอร์ได้');
-        }
-        const data: IpdDashboardSnapshot = await res.json();
+        const data = await fetchJsonWithRetry<IpdDashboardSnapshot>(
+          `/api/ipd/overview?${params.toString()}`,
+          undefined,
+          'ไม่สามารถเชื่อมต่อข้อมูล IPD จากเซิร์ฟเวอร์ได้',
+          1
+        );
         setSnapshot(data);
         if (!initialDefaultWindowSynced.current && data.systemSettings?.defaultTimeWindow) {
           initialDefaultWindowSynced.current = true;
@@ -175,8 +182,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ wardCode, isReadmission }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'ไม่สามารถรับผู้ป่วยเข้าได้');
+      const data = await parseJsonResponse<IpdDashboardSnapshot>(res, 'ไม่สามารถรับผู้ป่วยเข้าได้');
       setSnapshot(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการจำลอง');
@@ -194,8 +200,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ wardCode }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'ไม่สามารถจำหน่ายผู้ป่วยได้');
+      const data = await parseJsonResponse<IpdDashboardSnapshot>(res, 'ไม่สามารถจำหน่ายผู้ป่วยได้');
       setSnapshot(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการจำลอง');
@@ -212,8 +217,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ alertId }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'ไม่สามารถรับทราบการแจ้งเตือนได้');
+      const data = await parseJsonResponse<IpdDashboardSnapshot>(res, 'ไม่สามารถรับทราบการแจ้งเตือนได้');
       setSnapshot(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'เกิดข้อผิดพลาด');
@@ -231,8 +235,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newSettings),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'ไม่สามารถบันทึกเกณฑ์แจ้งเตือนได้');
+      const data = await parseJsonResponse<IpdDashboardSnapshot>(res, 'ไม่สามารถบันทึกเกณฑ์แจ้งเตือนได้');
       setSnapshot(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'เกิดข้อผิดพลาด');
@@ -247,8 +250,7 @@ export default function App() {
     setError(null);
     try {
       const res = await fetch('/api/ipd/reset', { method: 'POST' });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'ไม่สามารถรีเซ็ตข้อมูลได้');
+      const data = await parseJsonResponse<IpdDashboardSnapshot>(res, 'ไม่สามารถรีเซ็ตข้อมูลได้');
       setSnapshot(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'เกิดข้อผิดพลาด');
@@ -269,8 +271,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ taskId, action }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'ไม่สามารถอัปเดตงานทำความสะอาดเตียงได้');
+      const data = await parseJsonResponse<IpdDashboardSnapshot>(res, 'ไม่สามารถอัปเดตงานทำความสะอาดเตียงได้');
       setSnapshot(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'เกิดข้อผิดพลาด');
@@ -293,8 +294,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'ไม่สามารถส่งคำขอเตียงจาก ER ได้');
+      const data = await parseJsonResponse<IpdDashboardSnapshot>(res, 'ไม่สามารถส่งคำขอเตียงจาก ER ได้');
       setSnapshot(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการเพิ่มคิว ER');
@@ -321,8 +321,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ requestId, ...payload }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'ไม่สามารถดำเนินการคิว ER ได้');
+      const data = await parseJsonResponse<IpdDashboardSnapshot>(res, 'ไม่สามารถดำเนินการคิว ER ได้');
       setSnapshot(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการจัดการคิว ER');
@@ -344,8 +343,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ referralId, status }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'ไม่สามารถอัปเดตสถานะส่งต่อได้');
+      const data = await parseJsonResponse<IpdDashboardSnapshot>(res, 'ไม่สามารถอัปเดตสถานะส่งต่อได้');
       setSnapshot(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการอัปเดตสถานะส่งต่อ');
@@ -363,8 +361,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ note }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'ไม่สามารถส่งแจ้งเตือนยกระดับได้');
+      const data = await parseJsonResponse<IpdDashboardSnapshot>(res, 'ไม่สามารถส่งแจ้งเตือนยกระดับได้');
       setSnapshot(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการส่งแจ้งเตือนยกระดับ');
@@ -990,7 +987,17 @@ export default function App() {
 
                   {/* 5-Column KPI Strip */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
-                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 space-y-1.5">
+                    <div
+                      className={`bg-white dark:bg-slate-900 border rounded-lg p-4 space-y-1.5 occupancy-badge-base ${
+                        hospitalStatusChanged
+                          ? snapshot.summary.hospitalAlertStatus === 'critical'
+                            ? 'border-red-300 dark:border-red-800 bg-red-50/30 dark:bg-red-950/20'
+                            : snapshot.summary.hospitalAlertStatus === 'warning'
+                            ? 'border-amber-300 dark:border-amber-800 bg-amber-50/30 dark:bg-amber-950/20'
+                            : 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/30 dark:bg-emerald-950/20'
+                          : 'border-slate-200 dark:border-slate-800'
+                      }`}
+                    >
                       <div className="text-xs text-slate-500 dark:text-slate-400">
                         {selectedDoctorToken === 'ALL'
                           ? 'อัตราการครองเตียงรวม (BOR)'
@@ -998,7 +1005,7 @@ export default function App() {
                       </div>
                       <div className="flex items-baseline justify-between gap-2">
                         <span
-                          className={`text-2xl font-bold font-mono-tabular ${
+                          className={`text-2xl font-bold font-mono-tabular occupancy-badge-base ${
                             snapshot.summary.hospitalAlertStatus === 'critical'
                               ? 'text-red-700 dark:text-red-400'
                               : snapshot.summary.hospitalAlertStatus === 'warning'
@@ -1008,7 +1015,35 @@ export default function App() {
                         >
                           {snapshot.summary.overallOccupancyPct}%
                         </span>
-                        <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                        <span
+                          className={`text-xs font-semibold px-2 py-0.5 rounded border occupancy-badge-base whitespace-nowrap ${
+                            selectedDoctorToken !== 'ALL'
+                              ? 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                              : snapshot.summary.hospitalAlertStatus === 'critical'
+                              ? 'border-red-200 dark:border-red-900/80 bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300'
+                              : snapshot.summary.hospitalAlertStatus === 'warning'
+                              ? 'border-amber-200 dark:border-amber-900/80 bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
+                              : 'border-emerald-200 dark:border-emerald-900/80 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                          } ${
+                            selectedDoctorToken === 'ALL' && hospitalStatusChanged
+                              ? snapshot.summary.hospitalAlertStatus === 'critical'
+                                ? 'animate-status-change-critical'
+                                : snapshot.summary.hospitalAlertStatus === 'warning'
+                                ? 'animate-status-change-warning'
+                                : 'animate-status-change-normal'
+                              : selectedDoctorToken === 'ALL' &&
+                                liveStreamEnabled &&
+                                timeWindow === 'realtime' &&
+                                snapshot.summary.hospitalAlertStatus === 'critical'
+                              ? 'animate-live-critical'
+                              : selectedDoctorToken === 'ALL' &&
+                                liveStreamEnabled &&
+                                timeWindow === 'realtime' &&
+                                snapshot.summary.hospitalAlertStatus === 'warning'
+                              ? 'animate-live-warning'
+                              : ''
+                          }`}
+                        >
                           {selectedDoctorToken !== 'ALL'
                             ? 'สัดส่วนเคสที่ดูแล'
                             : snapshot.summary.hospitalAlertStatus === 'critical'
@@ -1122,6 +1157,7 @@ export default function App() {
 
                       <div className="divide-y divide-slate-100 dark:divide-slate-800 flex-1">
                         {snapshot.wards.map((ward) => {
+                          const isWardChanged = changedWards.has(ward.wardCode);
                           const barColor =
                             ward.alertStatus === 'critical'
                               ? 'bg-red-600 dark:bg-red-500'
@@ -1136,13 +1172,29 @@ export default function App() {
                               : 'ปกติ';
                           const statusClass =
                             ward.alertStatus === 'critical'
-                              ? 'text-red-700 dark:text-red-400'
+                              ? 'text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border-red-200 dark:border-red-900/80'
                               : ward.alertStatus === 'warning'
-                              ? 'text-amber-700 dark:text-amber-400'
-                              : 'text-emerald-700 dark:text-emerald-400';
+                              ? 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-900/80'
+                              : 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900/80';
+                          const pulseClass = isWardChanged
+                            ? ward.alertStatus === 'critical'
+                              ? 'animate-status-change-critical'
+                              : ward.alertStatus === 'warning'
+                              ? 'animate-status-change-warning'
+                              : 'animate-status-change-normal'
+                            : liveStreamEnabled && timeWindow === 'realtime' && ward.alertStatus === 'critical'
+                            ? 'animate-live-critical'
+                            : liveStreamEnabled && timeWindow === 'realtime' && ward.alertStatus === 'warning'
+                            ? 'animate-live-warning'
+                            : '';
 
                           return (
-                            <div key={ward.wardCode} className="p-4 space-y-2">
+                            <div
+                              key={ward.wardCode}
+                              className={`p-4 space-y-2 occupancy-badge-base ${
+                                isWardChanged ? 'bg-teal-50/40 dark:bg-teal-950/25' : ''
+                              }`}
+                            >
                               <div className="flex items-center justify-between gap-2">
                                 <div className="min-w-0">
                                   <div className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
@@ -1153,18 +1205,20 @@ export default function App() {
                                     Workload {ward.workloadPct}%
                                   </div>
                                 </div>
-                                <div className="text-right shrink-0">
+                                <div className="text-right shrink-0 flex flex-col items-end gap-1">
                                   <div className="font-mono-tabular text-sm font-bold text-slate-900 dark:text-slate-100">
                                     {ward.occupancyPct}%
                                   </div>
-                                  <div className={`text-xs font-medium ${statusClass}`}>
+                                  <span
+                                    className={`text-[11px] font-semibold px-2 py-0.5 rounded border occupancy-badge-base whitespace-nowrap ${statusClass} ${pulseClass}`}
+                                  >
                                     {statusText}
-                                  </div>
+                                  </span>
                                 </div>
                               </div>
                               <div className="h-2 w-full bg-slate-100 dark:bg-slate-800 rounded-sm overflow-hidden">
                                 <div
-                                  className={`h-full transition-all duration-200 ${barColor}`}
+                                  className={`h-full occupancy-bar-smooth ${barColor}`}
                                   style={{ width: `${Math.min(100, ward.occupancyPct)}%` }}
                                 />
                               </div>

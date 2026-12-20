@@ -28,3 +28,120 @@
     margin: 10mm;
   }
 }
+
+@keyframes statusBadgePulse {
+  0% {
+    box-shadow: 0 0 0 0 var(--pulse-ring-color, rgba(15, 118, 110, 0.35));
+    transform: scale(1);
+  }
+  45% {
+    box-shadow: 0 0 0 6px rgba(15, 118, 110, 0);
+    transform: scale(1.025);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(15, 118, 110, 0);
+    transform: scale(1);
+  }
+}
+
+@keyframes criticalBreathPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.28);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(220, 38, 38, 0);
+  }
+}
+
+@keyframes warningBreathPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.24);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(217, 119, 6, 0);
+  }
+}
+
+@keyframes bedTileFlash {
+  0% {
+    box-shadow: 0 0 0 0 rgba(13, 148, 136, 0.35);
+    transform: translateY(-1px);
+  }
+  60% {
+    box-shadow: 0 0 0 6px rgba(13, 148, 136, 0);
+    transform: translateY(0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(13, 148, 136, 0);
+    transform: translateY(0);
+  }
+}
+
+.occupancy-bar-smooth {
+  transition:
+    width 480ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.occupancy-badge-base {
+  transition:
+    background-color 280ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 280ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 280ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 280ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.bed-tile-smooth {
+  transition:
+    background-color 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-status-change-critical {
+  --pulse-ring-color: rgba(220, 38, 38, 0.42);
+  animation: statusBadgePulse 750ms cubic-bezier(0.16, 1, 0.3, 1) 2;
+}
+
+.animate-status-change-warning {
+  --pulse-ring-color: rgba(217, 119, 6, 0.38);
+  animation: statusBadgePulse 750ms cubic-bezier(0.16, 1, 0.3, 1) 2;
+}
+
+.animate-status-change-normal {
+  --pulse-ring-color: rgba(16, 185, 129, 0.36);
+  animation: statusBadgePulse 750ms cubic-bezier(0.16, 1, 0.3, 1) 2;
+}
+
+.animate-live-critical {
+  animation: criticalBreathPulse 2.4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.animate-live-warning {
+  animation: warningBreathPulse 2.8s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.animate-bed-change {
+  animation: bedTileFlash 850ms cubic-bezier(0.16, 1, 0.3, 1) 2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .occupancy-bar-smooth,
+  .occupancy-badge-base,
+  .bed-tile-smooth {
+    transition: none;
+  }
+
+  .animate-status-change-critical,
+  .animate-status-change-warning,
+  .animate-status-change-normal,
+  .animate-live-critical,
+  .animate-live-warning,
+  .animate-bed-change {
+    animation: none;
+  }
+}
+
